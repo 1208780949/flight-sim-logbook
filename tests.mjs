@@ -117,3 +117,26 @@ const insertBetween=placeInDay(concurrentRows,{...manualBase,id:'2023_between'},
 const newDate='2030-01-01';const dateMoved=placeInDay(updatedRows,{...reordered,departure_date:newDate},1,reordered);assert.equal(daySequence([...updatedRows.filter(f=>f.id!==reordered.id),dateMoved],newDate,dateMoved.id).position,1);
 assert.throws(()=>createProfile({model:'Test',icao:'B738',registration:'N123TEST',airline:''},profiles),/required/);
 console.log('PASS: original 1,260-flight chronology unchanged; next position, arbitrary insertion/reorder, date changes, deletion, repeat import, backup persistence, equal timestamps and concurrent-key uniqueness; explicit airline required.');
+
+// Static airport lookup: source validation, fallback, preservation and no writes.
+const {validateAirportDatabase,airportLookup,recoverRoute,loadAirportDatabase}=await import('./airport-lookup.js');
+const staticDb=validateAirportDatabase(JSON.parse(fs.readFileSync(new URL('./airports.json',import.meta.url),'utf8')));
+assert.equal(Object.keys(staticDb).length,12542);
+assert.deepEqual(staticDb.EGLL,{lat:51.470748,lon:-0.459909});
+assert.throws(()=>validateAirportDatabase({BAD:{lat:91,lon:0}}));
+assert.throws(()=>validateAirportDatabase({BAD:{lat:0,lon:'1'}}));
+assert.throws(()=>validateAirportDatabase({}));
+let fetchCalls=0;const loadedDb=await loadAirportDatabase(async url=>{fetchCalls++;assert.ok(url.pathname.endsWith('/airports.json'));return {ok:true,json:async()=>({EGLL:staticDb.EGLL})};});assert.equal(fetchCalls,1);assert.deepEqual(loadedDb.EGLL,staticDb.EGLL);
+await assert.rejects(loadAirportDatabase(async()=>({ok:false,status:404})),/404/);
+const lookup=airportLookup(staticDb,d.meta.airport);
+assert.deepEqual([lookup.EGLL.lat,lookup.EGLL.lon],[d.meta.airport.EGLL.lat,d.meta.airport.EGLL.lon]);
+const override=airportLookup(staticDb,{EGLL:{name:'Heathrow',lat:NaN,lon:0},ZZZZ:{lat:1,lon:2}});
+assert.equal(override.EGLL.lat,staticDb.EGLL.lat);assert.equal(override.EGLL.name,'Heathrow');assert.equal(override.ZZZZ.lon,2);
+for(const f of d.flights)assert.equal(recoverRoute(f,lookup),f);
+const unmapped=normalizeFlight({...d.flights[0],mappable:false,route_lats:[],route_lons:[],visit_departure_icao:'EGLL',visit_arrival_icao:'KJFK',has_diverted:true,to_icao:'KORD'});
+const snapshot=JSON.stringify(unmapped),recovered=recoverRoute(unmapped,lookup);
+assert.equal(JSON.stringify(unmapped),snapshot);assert.equal(recovered.mappable,true);assert.equal(recovered.to_icao,'KORD');assert.equal(recovered.visit_arrival_icao,'KJFK');assert.equal(recovered.has_diverted,true);assert.equal(recovered.id,unmapped.id);assert.equal(recovered.block_hours,unmapped.block_hours);assert.ok(!pendingIssues(recovered).some(i=>i.id==='unmapped'));
+const unknown=normalizeFlight({...unmapped,visit_arrival_icao:'UNKNOWN-TEST'});assert.equal(recoverRoute(unknown,lookup),unknown);assert.ok(pendingIssues(unknown).some(i=>i.id==='unmapped'));
+const newRoute=remap({...unmapped,visit_departure_icao:'EGLL',visit_arrival_icao:'KJFK'},airportLookup(staticDb,{}));assert.equal(newRoute.mappable,true);assert.equal(newRoute.origin_source,'static-airports.json');
+if(process.argv[3]){const oldReport=parseReport(fs.readFileSync(process.argv[3],'utf8')),oldLookup=airportLookup(staticDb,oldReport.meta.airport);const repaired=oldReport.flights.map(f=>recoverRoute(f,oldLookup));assert.equal(aggregate(oldReport.flights).mapped,1178);assert.equal(aggregate(repaired).mapped,1260);assert.equal(aggregate(repaired).visits,aggregate(oldReport.flights).visits);assert.equal(aggregate(repaired).block,aggregate(oldReport.flights).block);assert.deepEqual(repaired.map(f=>f.id),oldReport.flights.map(f=>f.id));}
+console.log('PASS: 12,542 static identifiers, coordinate validation, relative fetch, HTTP failure, imported-coordinate precedence, valid route preservation, actual diversion destination, unmapped recovery, unknown identifier handling and 82 historical route repairs (when old report supplied).');
