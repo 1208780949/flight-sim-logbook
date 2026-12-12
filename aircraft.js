@@ -17,3 +17,13 @@ export function projectFlight(f,profiles,index=profileIndex(profiles)){const lin
 export function profileTotals(profiles,flights){const totals=Object.fromEntries(Object.keys(profiles).map(id=>[id,{flights:0,block:0,landings:0,rates:0,rateSum:0,provisional:0}]));for(const f of flights){const t=totals[f.aircraft_id];if(!t)throw Error('Flight has no aircraft profile.');t.flights++;t.block+=f.block_hours*3600;t.landings+=f.landings;t.provisional+=Number(f.landings_assumed);if(f.landings>0&&Number.isFinite(f.landing_rate)){t.rates++;t.rateSum+=f.landing_rate;}}for(const t of Object.values(totals))t.average=t.rates?t.rateSum/t.rates:null;return totals;}
 export const completeProfile=p=>!!(p.icao&&p.registration&&p.airline);
 export const profileLabel=p=>`${p.model} (${p.icao||'no ICAO'}) · ${p.registration||'missing registration'} · ${p.airline||'missing airline'}`;
+
+// All filters and sorts use the local registry and computed numeric totals.
+export const profileColumns=['model','icao','registration','airline','block','landings','average'];
+export function selectProfiles(profiles,totals,filters={},sort='model',direction=1){
+ const q=(filters.search||'').trim().toUpperCase();
+ if(!profileColumns.includes(sort))sort='model';
+ const numeric=['block','landings','average'].includes(sort);
+ const tie=(a,b)=>a.model.localeCompare(b.model)||a.registration.localeCompare(b.registration)||a.airline.localeCompare(b.airline)||a.id.localeCompare(b.id);
+ return Object.values(profiles).filter(p=>{const t=totals[p.id];return (!q||[p.model,p.icao,p.registration,p.airline,p.family].some(v=>v.toUpperCase().includes(q)))&&['model','icao','registration','airline','family'].every(k=>!filters[k]||p[k]===filters[k])&&(!filters.status||(filters.status==='complete'?completeProfile(p):!completeProfile(p)))&&(!filters.activity||(filters.activity==='used'?t.flights>0:t.flights===0))&&(!filters.rate||(filters.rate==='available'?t.average!=null:t.average==null));}).sort((a,b)=>{const av=numeric?totals[a.id][sort]:a[sort],bv=numeric?totals[b.id][sort]:b[sort];if(av==null||bv==null)return av==null&&bv==null?tie(a,b):av==null?1:-1;return direction*(numeric?av-bv:av.localeCompare(bv,undefined,{numeric:true,sensitivity:'base'}))||tie(a,b);});
+}

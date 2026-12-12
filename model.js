@@ -3,7 +3,7 @@ export {parseStats,aggregate,duration,seconds,groupFlight};
 const txt=(v,n=256)=>String(v??'').trim().slice(0,n), num=v=>typeof v==='number'&&Number.isFinite(v);
 const missing=v=>!v||/^(?:N\/A|NA|UNKNOWN|UNRESOLVED|NULL|NONE|<BLANK>|\?|[-–—]+)$/i.test(String(v).trim());
 const regValue=v=>missing(txt(v))?'':txt(v).toUpperCase();
-export const issueLabels={missing_registration:'Missing registration',registration_format:'Unusual registration format',registration_models:'Registration used with multiple models',missing_callsign:'Missing callsign',missing_model:'Missing aircraft model',missing_family:'Missing aircraft family',missing_airline:'Missing airline / operation',missing_departure:'Missing departure airport',missing_arrival:'Missing arrival airport',zero_block:'Zero block time',invalid_flight_time:'Airborne time exceeds block time',missing_time:'Missing or inconsistent departure time',missing_rate:'Missing landing rate',multiple_rates:'Multiple recorded landing rates',nonnegative_rate:'Non-negative landing rate',rate_count_conflict:'Rate present with zero landings',provisional_count:'Provisional landing count',invalid_rate:'Invalid recorded landing-rate data',invalid_count:'Invalid recorded landing count',unmapped:'Unmapped route',origin_fallback:'Departure uses track-point coordinates',destination_fallback:'Arrival uses track-point coordinates',diversion:'Diverted flight'};
+export const issueLabels={missing_registration:'Missing registration',registration_format:'Unusual registration format',registration_models:'Registration used with multiple models',missing_callsign:'Missing callsign',missing_model:'Missing aircraft model',missing_family:'Missing aircraft family',missing_airline:'Missing airline / operation',missing_departure:'Missing departure airport',missing_arrival:'Missing arrival airport',zero_block:'Zero block time',invalid_flight_time:'Airborne time exceeds block time',missing_time:'Missing or inconsistent departure time',multiple_rates:'Multiple recorded landing rates',unmapped:'Unmapped route',origin_fallback:'Departure uses track-point coordinates',destination_fallback:'Arrival uses track-point coordinates',diversion:'Diverted flight'};
 // Each acknowledgement is tied to the actual evidence, not a global reviewed boolean.
 export function allIssues(f){const out=[];const add=(id,v)=>out.push({id,label:issueLabels[id],key:JSON.stringify(v)});
  if(missing(f.aircraft_registration))add('missing_registration',f.aircraft_registration||'');
@@ -13,12 +13,7 @@ export function allIssues(f){const out=[];const add=(id,v)=>out.push({id,label:i
  if(f.block_hours===0)add('zero_block',0);
  if(f.flight_seconds!=null&&f.flight_seconds>f.block_hours*3600+1)add('invalid_flight_time',[f.flight_seconds,f.block_hours]);
  if(!f.manual&&(!/^\d{4}-\d{2}-\d{2}[T ](?:[01]\d|2[0-3]):[0-5]\d/.test(f.departure_time)||!f.departure_time.startsWith(f.departure_date)))add('missing_time',f.departure_time||'');
- if(f.landings>0&&f.landing_rate==null)add('missing_rate',null);
  if(f.rate_candidates.length>1)add('multiple_rates',f.rate_candidates);
- if(f.landing_rate!=null&&f.landing_rate>=0)add('nonnegative_rate',f.landing_rate);
- if(f.landings===0&&f.landing_rate!=null)add('rate_count_conflict',[f.landings,f.landing_rate]);
- if(f.landings_assumed)add('provisional_count',f.landings);
- for(const id of ['invalid_rate','invalid_count'])if(f.source_issues?.[id])add(id,f.source_issues[id]);
  if(!f.mappable)add('unmapped',[f.visit_departure_icao,f.visit_arrival_icao]);
  if(/track/i.test(f.origin_source))add('origin_fallback',[f.visit_departure_icao,f.origin_lat,f.origin_lon]);
  if(/track/i.test(f.destination_source))add('destination_fallback',[f.visit_arrival_icao,f.destination_lat,f.destination_lon]);
@@ -63,7 +58,7 @@ export function normalizeFlight(r,{legacy=false}={}){
   if(count!=null&&(!Number.isSafeInteger(count)||count<0))f.source_issues.invalid_count=txt(count);
  }
  f.registration_models=r.registration_models&&Array.isArray(r.registration_models.models)?{registration:regValue(r.registration_models.registration),models:r.registration_models.models.filter(x=>typeof x==='string').sort()}:null;
- f.review_ack={};for(const [k,v] of Object.entries(r.review_ack||{}))if(Object.hasOwn(issueLabels,k)&&typeof v==='string')f.review_ack[k]=v;
+ f.review_ack={};for(const [k,v] of Object.entries(r.review_ack||{}))if((Object.hasOwn(issueLabels,k)||['provisional_count','missing_rate','nonnegative_rate','rate_count_conflict','invalid_rate','invalid_count'].includes(k))&&typeof v==='string')f.review_ack[k]=v;
  // v1.1's old checkbox only acknowledged the multiple-rate issue.
  if(!Object.hasOwn(r,'review_ack')&&r.review_required===false&&f.manual_fields.includes('review_required')&&f.rate_candidates.length>1)f.review_ack.multiple_rates=JSON.stringify(f.rate_candidates);
  return updateReview(f);

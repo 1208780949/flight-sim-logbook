@@ -3,3 +3,5 @@
 
 .review-panel{border:1px solid #795b35;border-radius:7px;padding:12px;margin:12px 0;background:#201d19}.review-panel h3{margin:0 0 6px}.review-panel .checklabel{margin:7px 0;align-items:flex-start}.review-flag{max-width:205px;white-space:normal;line-height:1.35}.review-panel[hidden]{display:none}
 .edit-grid .wide{grid-column:1/-1}#profileError{color:#fecaca}#profileRows td{white-space:normal}#profileRows td:last-child{white-space:nowrap}#profileRows .muted{display:block;margin-top:3px}
+
+.profile-filters{margin-bottom:12px}.sort-header{background:transparent;border:0;padding:0;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;white-space:nowrap;text-align:left}.sort-header:hover:not(:disabled),.sort-header:focus-visible{color:var(--accent)}th[aria-sort="ascending"] .sort-header,th[aria-sort="descending"] .sort-header{color:var(--accent)}.sort-header span{margin-left:4px}#profileFilterSummary{margin:10px 0}
