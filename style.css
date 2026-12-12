@@ -5,3 +5,5 @@
 .edit-grid .wide{grid-column:1/-1}#profileError{color:#fecaca}#profileRows td{white-space:normal}#profileRows td:last-child{white-space:nowrap}#profileRows .muted{display:block;margin-top:3px}
 
 .profile-filters{margin-bottom:12px}.sort-header{background:transparent;border:0;padding:0;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;white-space:nowrap;text-align:left}.sort-header:hover:not(:disabled),.sort-header:focus-visible{color:var(--accent)}th[aria-sort="ascending"] .sort-header,th[aria-sort="descending"] .sort-header{color:var(--accent)}.sort-header span{margin-left:4px}#profileFilterSummary{margin:10px 0}
+
+button.danger{color:#fca5a5;border-color:#74434b}button.danger:hover:not(:disabled){border-color:#f87171;background:#3d2029}

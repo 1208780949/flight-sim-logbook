@@ -1,1 +1,1 @@
-{"name":"flight-sim-logbook","version":"1.3.0","private":true,"type":"module","scripts":{"test":"node tests.mjs"}}
+{"name":"flight-sim-logbook","version":"1.5.0","private":true,"type":"module","scripts":{"test":"node tests.mjs"}}
