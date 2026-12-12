@@ -140,3 +140,38 @@ const unknown=normalizeFlight({...unmapped,visit_arrival_icao:'UNKNOWN-TEST'});a
 const newRoute=remap({...unmapped,visit_departure_icao:'EGLL',visit_arrival_icao:'KJFK'},airportLookup(staticDb,{}));assert.equal(newRoute.mappable,true);assert.equal(newRoute.origin_source,'static-airports.json');
 if(process.argv[3]){const oldReport=parseReport(fs.readFileSync(process.argv[3],'utf8')),oldLookup=airportLookup(staticDb,oldReport.meta.airport);const repaired=oldReport.flights.map(f=>recoverRoute(f,oldLookup));assert.equal(aggregate(oldReport.flights).mapped,1178);assert.equal(aggregate(repaired).mapped,1260);assert.equal(aggregate(repaired).visits,aggregate(oldReport.flights).visits);assert.equal(aggregate(repaired).block,aggregate(oldReport.flights).block);assert.deepEqual(repaired.map(f=>f.id),oldReport.flights.map(f=>f.id));}
 console.log('PASS: 12,542 static identifiers, coordinate validation, relative fetch, HTTP failure, imported-coordinate precedence, valid route preservation, actual diversion destination, unmapped recovery, unknown identifier handling and 82 historical route repairs (when old report supplied).');
+
+// Vector map geometry and state-machine checks (MapLibre API test double).
+const {splitRoute,mapData,labelKind,renderFlightMap,retryFlightMap,resetFlightMap}=await import('./flight-map.js');
+assert.deepEqual(splitRoute([10,20],[170,-170]),[[[170,10],[180,15]],[[-180,15],[-170,20]]]);
+assert.deepEqual(splitRoute([10,20],[-170,170]),[[[-170,10],[-180,15]],[[180,15],[170,20]]]);
+assert.deepEqual(splitRoute([0,1,NaN,3,4],[1,2,3,4,5]),[[[1,0],[2,1]],[[4,3],[5,4]]]);
+assert.ok(splitRoute([89,90],[0,1])[0].every(p=>p[1]<=85.051129));
+assert.equal(labelKind({type:'symbol',id:'place_city', 'source-layer':'place'}),'major');
+assert.equal(labelKind({type:'symbol',id:'poi', 'source-layer':'poi'}),'hidden');
+const chronological=[...d.flights].reverse(),mapResult=mapData(chronological);
+assert.equal(mapResult.routes.features.length,1260);assert.equal(mapResult.recent.features.length,1);
+assert.equal(mapResult.airports.features.reduce((s,f)=>s+f.properties.visits,0),2520);
+assert.equal(mapData([]).airports.features.length,0);
+for(const f of mapResult.routes.features)for(const line of f.geometry.coordinates)for(let i=1;i<line.length;i++)assert.ok(Math.abs(line[i][0]-line[i-1][0])<=180);
+const nodes=Object.fromEntries(['mapVector','mapClassic','basemapStatus','basemap','majorLabels','vectorMapKey'].map(id=>[id,{}]));nodes.basemap.value='dark';nodes.majorLabels.checked=true;
+globalThis.document={getElementById:id=>nodes[id]};
+let instance,classicCalls=0;const classic=async rows=>{classicCalls++;assert.ok(Array.isArray(rows));};
+class FakeMap{
+ constructor(options){this.options=options;this.events={};this.sources={};this.layers=[];this.visibility={};instance=this;}
+ addControl(){} once(event,cb){this.events[event]=cb;} on(event,...rest){this.events[event+':'+(rest.length>1?rest[0]:'')]=rest.at(-1);}
+ getStyle(){return {layers:[{id:'place_city',type:'symbol','source-layer':'place'},{id:'poi',type:'symbol','source-layer':'poi'},{id:'building',type:'fill'}]};}
+ setLayoutProperty(id,key,value){this.visibility[id]=value;} addSource(id,s){this.sources[id]={data:s.data,setData(data){this.data=data;}};} getSource(id){return this.sources[id];} addLayer(l){this.layers.push(l);}
+ getCenter(){return {lng:12,lat:45};}getZoom(){return 4;}resize(){}fitBounds(){this.fitted=true;}remove(){this.removed=true;}isStyleLoaded(){return true;}
+}
+class FakePopup{remove(){} }
+globalThis.window={maplibregl:{Map:FakeMap,NavigationControl:class{},ScaleControl:class{},Popup:FakePopup}};
+await renderFlightMap(chronological.slice(0,1),classic);const firstMap=instance;
+await renderFlightMap(chronological.slice(0,2),classic);assert.equal(instance,firstMap);firstMap.events.load();
+assert.equal(firstMap.sources['logbook-routes'].data.features.length,2);assert.equal(firstMap.visibility.poi,'none');assert.equal(firstMap.visibility.building,'none');assert.equal(firstMap.visibility.place_city,'visible');
+nodes.majorLabels.checked=false;await renderFlightMap(chronological.slice(0,3),classic);assert.equal(firstMap.visibility.place_city,'none');assert.equal(firstMap.sources['logbook-routes'].data.features.length,3);
+nodes.basemap.value='light';await renderFlightMap(chronological,classic);assert.equal(firstMap.removed,true);assert.deepEqual(instance.options.center,[12,45]);assert.equal(instance.options.zoom,4);instance.events.load();assert.equal(instance.sources['logbook-routes'].data.features.length,1260);
+resetFlightMap();assert.ok(instance.fitted);nodes.basemap.value='classic';await renderFlightMap(chronological,classic);assert.equal(classicCalls,1);assert.equal(nodes.mapClassic.hidden,false);
+retryFlightMap();nodes.basemap.value='dark';delete window.maplibregl;await renderFlightMap(chronological,classic);assert.equal(classicCalls,2);assert.match(nodes.basemapStatus.textContent,/fallback/);
+retryFlightMap();delete globalThis.window;delete globalThis.document;
+console.log('PASS: vector map 1,260 routes and 2,520 mapped endpoints, date-line splitting both directions, polar bounds, label suppression, animation updates, style switching, camera retention, reset and classic fallback (mocked MapLibre API).');

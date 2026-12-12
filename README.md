@@ -1,4 +1,21 @@
-# Flight Sim Logbook v1.7
+# Flight Sim Logbook v1.9
+
+## Upgrade from v1.8 to v1.9
+
+Extract the v1.9 upgrade ZIP into the existing GitHub Pages repository root, replacing matching files. Keep your configured `firebase-config.js`. Commit and hard-refresh after deployment. No Firestore rule, schema, configuration or migration changes; no report reimport required.
+
+### Map changes
+
+- Default **Dark · minimal** map uses OpenFreeMap's OpenStreetMap-based vector tiles, rendered by MapLibre GL JS 4.7.1 (pinned CDN dependency). **Light · minimal** uses Positron. Classic world map remains selectable and is the fallback if MapLibre, the initial basemap or WebGL fails. Retry map recreates the vector renderer; a hard refresh is necessary if the CDN script itself did not load.
+- The vector renderer suppresses minor labels, points of interest, building layers and selected minor transport layers. Major place labels can be toggled. Upstream layer names/styles can change, so the precise set of labels and road geometry depends on the supplied style. Pan, zoom, reset view, nautical-mile scale, airport endpoint counts on hover/click, most recent plotted flight highlight. No auto-follow or animation camera movement. The classic map retains its original controls and projection.
+- Great-circle coordinates, airport recovery, actual diversion destinations and chronological animation remain unchanged. Routes crossing the International Date Line are split for Web Mercator. Near-polar points are clipped to the Web Mercator latitude limit (±85.051129°); the original flight coordinates are not modified. Classic is available for polar overview.
+- Map is initialized only when Aircraft analytics is opened. Animation updates existing local GeoJSON sources, not the basemap. No extra Firestore reads/writes. The tile service receives normal map tile requests for the viewport, not flight records or credentials. Basemap attribution is provided by MapLibre from the provider's style. OpenFreeMap's public service is free without an API key, with no uptime guarantee; internet and WebGL are required for vector rendering. No new Firebase credentials.
+- Provider documentation: https://openfreemap.org/ and https://openfreemap.org/quick_start/ ; MapLibre: https://maplibre.org/ .
+- `node tests.mjs PATH_TO_REPORT.html PATH_TO_OLD_REPORT.html` verifies the previous model tests plus vector route geometry for all 1,260 flights, date-line splitting, label logic, animation updates, style switching, camera retention and fallback using a MapLibre test double. Live vector tile delivery, real WebGL rendering and live Firebase were not verified in the restricted environment.
+
+---
+
+## Previous versions — v1.7
 
 GitHub Pages static website / Firebase Authentication / Cloud Firestore (Standard). No build step.
 
