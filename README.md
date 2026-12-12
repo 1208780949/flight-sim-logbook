@@ -1,12 +1,23 @@
-# Flight Sim Logbook v1.6
+# Flight Sim Logbook v1.7
 
 GitHub Pages static website / Firebase Authentication / Cloud Firestore (Standard). No build step.
 
-## Upgrade from v1.5 to v1.6
+## Upgrade from v1.6 to v1.7
 
-1. Export a JSON backup. Close older open logbook tabs/devices.
-2. Extract the changed-files-only ZIP into the repository root and commit. If using the complete ZIP instead, preserve the configured `firebase-config.js`.
-3. After GitHub Pages redeploys, hard refresh (Ctrl+F5) and sign in. No rule change, database migration or report reimport is needed.
+1. Export a JSON backup and close other logbook tabs.
+2. Extract the v1.7 changed-files-only ZIP into the repository root and commit. It adds `flight-order.js` and replaces `app.js`, `model.js`, `index.html`, `package.json`, `tests.mjs` and `README.md`. The configured `firebase-config.js` is not included in the upgrade ZIP.
+3. Once GitHub Pages redeploys, hard refresh (Ctrl+F5) and sign in. No security rule change, database migration or report reimport is necessary.
+
+## v1.7 changes
+
+- Add aircraft opens with an empty Airline / GA input. Airline remains required: explicitly enter an airline code or `GA`. Editing existing aircraft and imported operation classifications are unchanged.
+- Add/Edit flight has a required `Flight in the same day` integer input. 1 = earliest, N = latest. New flights default to the count of all existing flights on that date plus one; changing the date recalculates the suggested position. Filters and pagination do not affect this count. Existing flights open at their current position. Changing that position inserts/moves the flight, shifting the displayed positions of the neighbours naturally; changing the date defaults to the end of that date. The field is in the editor only; the logbook remains reverse chronological and the departure timestamp stays hidden.
+- Imported flights and legacy manual records without an explicit ordering key retain their existing date/time/ID ordering (verified on the supplied reports). No timestamps are invented. Explicit placements persist as a per-flight `day_order` fractional ordering key; the dense, human-facing sequence number is calculated from the loaded data. Keys are generated between neighbours, so a single entry can be saved without rewriting other records. The manual ordering field is preserved on repeat imports, backup exports and bulk reassignment. Existing flight IDs and times are untouched by same-day moves; a change of calendar date continues to adjust the date portion of the saved timestamp as before.
+- Sorting, sequence suggestions and rank recalculation are local; no additional Firestore reads or writes. A normal add/edit uses the same two document reads and one flight-bucket write (plus a metadata write if a new bucket must be catalogued, excluding retries). No mass rewrite is required. Refresh cloud before editing the same date on multiple devices: independent concurrent insertions may shift the resulting ordinal, though keys include immutable IDs for deterministic ordering. Future imports of new records use recorded timestamps and may change the ordinal of an already placed entry. Older website versions do not understand explicit same-day order keys; use v1.7 on all devices.
+
+## v1.7 tests
+
+All previous automated regression tests passed on the 1,260-flight sample and original v17 report, plus original chronology, date-dependent position, arbitrary insertion/reorder, deletion, date changes, repeated imports, JSON persistence, identical timestamps, concurrent-key uniqueness, and required airline validation. Chromium local-preview interaction tested with the actual source modules loaded inline: blank Airline / GA, import, date autofill (4 existing flights → 5), insertion at position 2, move to position 5 and reverse chronological display. Direct test-site navigation was blocked by the browser environment; live GitHub Pages and Firebase were not tested.
 
 ## v1.6 changes
 
@@ -64,7 +75,7 @@ The second tab, **Aircraft Entry**, has a searchable list with Aircraft Model, I
 
 ## Existing tabs and behavior
 
-- Logbook (default): reverse chronological date, original departure time as hidden tiebreaker, immutable ID as final tiebreaker. Date, callsign, aircraft model name, registration, actual departure/arrival, block time, landings, one signed landing rate, notes, Edit. Add entry. Totals at top cover entire logbook; filtered subtotal below. Date range, aircraft model/family, airline, registration, departure/arrival, review/missing status, text search (including notes). Filters combine with AND. 50/100/250/all entries per page; CSV exports the filtered entries, without departure time.
+- Logbook (default): reverse chronological date, same-day ordering keys when explicitly positioned, otherwise original departure time and immutable ID as hidden tiebreakers. Date, callsign, aircraft model name, registration, actual departure/arrival, block time, landings, one signed landing rate, notes, Edit. Add entry. Totals at top cover entire logbook; filtered subtotal below. Date range, aircraft model/family, airline, registration, departure/arrival, review/missing status, text search (including notes). Filters combine with AND. 50/100/250/all entries per page; CSV exports the filtered entries, without departure time.
 - Aircraft analytics: total flights/block/airborne time, mapping/diversions/landings, block-hour pies for type/family/airline, full great-circle map and synchronized animation controls, category tables. Uses entire logbook independently of Logbook filters. No Others bucket. Original aggregate airborne totals are shown only if matching the underlying imported group membership and block times (or individual airborne durations are known). Otherwise unavailable, never estimated.
 - Airport analytics: unique airports, visits, unresolved endpoints, visit pie and full ranked airport table, airport search. One visit per origin/actual arrival, including twice for same-airport flight. No planned destination visit after diversion.
 

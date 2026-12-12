@@ -77,3 +77,43 @@ const movedBuckets=new Map([...transferBuckets,...transfer.changes]);const moved
 const originalById=new Map([...transferBuckets.values()].flatMap(liveRecords).map(f=>[f.id,f]));for(const f of movedRaw){const before=originalById.get(f.id);if(sourceIds.includes(f.id)){for(const k of ['departure_date','departure_time','callsign','visit_departure_icao','visit_arrival_icao','block_hours','landings','landings_assumed','landing_rate','notes','review_ack','rate_candidates','route_lats','route_lons'])assert.deepEqual(f[k],before[k]);assert.equal(linkFlight(mergeFlight(f,d.flights.find(x=>x.id===f.id)),extended).aircraft_id,unused.id);assert.ok(f.manual_fields.includes('aircraft_id'));}else assert.deepEqual(f,before);}
 assert.equal(profileTotals(extended,moved)[original.id].flights,0);assert.equal(removeUnusedProfile(extended,original.id,original,movedRaw,linkFlight)[original.id],undefined);assert.equal(planAircraftTransfer(movedBuckets,extended,original.id,unused.id,[]).changes.size,0);assert.equal(aggregate(moved).visits,a.visits);assert.ok(Math.abs(aggregate(moved).block-a.block)<1e-6);
 console.log(`PASS: searchable profile picker, provisional selection, ${sourceIds.length} flights reassigned across ${transfer.changes.size} buckets, legacy links, stale membership rejection, deletion marker preservation, unchanged flight details, reimport protection, registry totals and unused-source deletion.`);
+
+// v1.7: the entire date, not the filtered page, determines the next position.
+const {daySequence,placeInDay,chronologicalKey,betweenKeys}=await import('./flight-order.js');
+const oldOrder=[...d.flights].sort((a,b)=>b.departure_date.localeCompare(a.departure_date)||b.departure_time.localeCompare(a.departure_time)||b.id.localeCompare(a.id));
+assert.deepEqual(ordered(d.flights).map(f=>f.id),oldOrder.map(f=>f.id));
+const testDate='2023-09-02',day=daySequence(d.flights,testDate),firstDay=day.peers;
+assert.equal(day.position,5);assert.equal(day.max,5);assert.equal(daySequence(d.flights,'2030-01-01').position,1);
+const manualBase=normalizeFlight({...firstDay[0],id:'2023_manual_test',manual:true,departure_time:testDate,manual_fields:[],callsign:'TEST'});
+for(let pos=1;pos<=day.max;pos++){
+ const f=normalizeFlight(placeInDay(d.flights,manualBase,pos));const withNew=[...d.flights,f];
+ assert.equal(daySequence(withNew,testDate,f.id).position,pos);
+ assert.deepEqual(daySequence(withNew,testDate,f.id).peers.map(x=>x.id),firstDay.map(x=>x.id));
+ assert.equal(f.departure_time,testDate);assert.deepEqual(normalizeFlight(JSON.parse(JSON.stringify(f))),f);
+ assert.deepEqual(placeInDay(withNew,f,pos,f),f);
+ assert.equal(ordered(withNew).filter(x=>x.departure_date===testDate).reverse()[pos-1].id,f.id);
+}
+const movedOriginal=firstDay[0],reordered=normalizeFlight({...placeInDay(d.flights,movedOriginal,firstDay.length,movedOriginal),manual_fields:[...movedOriginal.manual_fields,'day_order']});
+assert.equal(reordered.departure_time,movedOriginal.departure_time);assert.equal(reordered.id,movedOriginal.id);
+const updatedRows=d.flights.map(f=>f.id===reordered.id?reordered:f);
+assert.equal(daySequence(updatedRows,testDate,reordered.id).position,firstDay.length);
+assert.deepEqual(mergeFlight(reordered,movedOriginal),reordered);
+assert.equal(JSON.stringify(mergeFlight(reordered,movedOriginal)),JSON.stringify(reordered));
+assert.equal(mergeFlight(movedOriginal,reordered).day_order,reordered.day_order);
+assert.equal(daySequence(updatedRows.filter(f=>f.id!==firstDay[1].id),testDate,reordered.id).position,firstDay.length-1);
+assert.equal(daySequence(updatedRows,'2030-01-01',reordered.id).position,1);
+assert.throws(()=>placeInDay(d.flights,manualBase,0));assert.throws(()=>placeInDay(d.flights,manualBase,day.max+1));assert.throws(()=>placeInDay(d.flights,manualBase,1.5));
+assert.throws(()=>normalizeFlight({...manualBase,day_order:'invalid'}));
+// Repeated insertion in a narrow interval and multiple identical recorded times.
+let synthetic=firstDay.map(f=>({...f,departure_time:testDate+'T12:00:00'}));
+for(let n=0;n<200;n++){
+ const f=placeInDay(synthetic,{...manualBase,id:'2023_insert_'+n},2);synthetic.push(f);
+ assert.equal(daySequence(synthetic,testDate,f.id).position,2);
+}
+const concurrentA=placeInDay(firstDay,{...manualBase,id:'2023_concurrent_a'},2),concurrentB=placeInDay(firstDay,{...manualBase,id:'2023_concurrent_b'},2);
+assert.notEqual(chronologicalKey(concurrentA),chronologicalKey(concurrentB));
+const concurrentRows=[...firstDay,concurrentA,concurrentB];assert.equal(daySequence(concurrentRows,testDate).position,7);
+const insertBetween=placeInDay(concurrentRows,{...manualBase,id:'2023_between'},3);assert.equal(daySequence([...concurrentRows,insertBetween],testDate,insertBetween.id).position,3);
+const newDate='2030-01-01';const dateMoved=placeInDay(updatedRows,{...reordered,departure_date:newDate},1,reordered);assert.equal(daySequence([...updatedRows.filter(f=>f.id!==reordered.id),dateMoved],newDate,dateMoved.id).position,1);
+assert.throws(()=>createProfile({model:'Test',icao:'B738',registration:'N123TEST',airline:''},profiles),/required/);
+console.log('PASS: original 1,260-flight chronology unchanged; next position, arbitrary insertion/reorder, date changes, deletion, repeat import, backup persistence, equal timestamps and concurrent-key uniqueness; explicit airline required.');

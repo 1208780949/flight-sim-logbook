@@ -1,3 +1,4 @@
+import {orderFlights,validDayOrder} from './flight-order.js';
 import {parseStats,aggregate,duration,seconds,groupFlight} from './legacy-model.js';
 export {parseStats,aggregate,duration,seconds,groupFlight};
 const txt=(v,n=256)=>String(v??'').trim().slice(0,n), num=v=>typeof v==='number'&&Number.isFinite(v);
@@ -23,12 +24,12 @@ export const pendingIssues=f=>allIssues(f).filter(i=>f.review_ack?.[i.id]!==i.ke
 export function updateReview(f){f.review_required=pendingIssues(f).length>0;return f;}
 export function acknowledgeIssues(f,issues){f.review_ack={...f.review_ack};for(const i of issues)f.review_ack[i.id]=i.key;return updateReview(f);}
 
-export const editable=['departure_date','callsign','aircraft_icao','aircraft_registration','aircraft_family','airline','visit_departure_icao','visit_arrival_icao','block_hours','landings','landing_rate','notes','review_required','aircraft_id'];
+export const editable=['departure_date','callsign','aircraft_icao','aircraft_registration','aircraft_family','airline','visit_departure_icao','visit_arrival_icao','block_hours','landings','landing_rate','notes','review_required','aircraft_id','day_order'];
 export function hash(s){let h=2166136261;for(const c of s){h=Math.imul(h^c.charCodeAt(0),16777619);}return (h>>>0).toString(16).padStart(8,'0');}
 // Identity remains immutable when the user edits fields. Encode full tuple, not a lossy hash.
 export function identity(r){const key=JSON.stringify([r.departure_time||r.departure_date,txt(r.callsign).toUpperCase(),txt(r.visit_departure_icao??r.from_icao).toUpperCase(),txt(r.visit_arrival_icao??r.to_icao).toUpperCase()]);return `${r.departure_date.slice(0,4)}_${Array.from(new TextEncoder().encode(key),b=>b.toString(16).padStart(2,'0')).join('')}`;}
 export function bucket(id){return 'y'+id.slice(0,4)+'_'+(parseInt(hash(id),16)%16).toString(16);}
-export function ordered(rows){return [...rows].sort((a,b)=>b.departure_date.localeCompare(a.departure_date)||b.departure_time.localeCompare(a.departure_time)||b.id.localeCompare(a.id));}
+export const ordered=orderFlights;
 export function normalizeFlight(r,{legacy=false}={}){
  if(!r||!/^\d{4}-\d{2}-\d{2}$/.test(r.departure_date)||!num(r.block_hours)||r.block_hours<0||r.block_hours>1000)throw Error('Invalid flight date or block time.');
  const f={};for(const k of ['departure_date','departure_time','callsign','from_icao','to_icao','aircraft_icao','aircraft_family','airline','origin_name','destination_name','origin_source','destination_source'])f[k]=txt(r[k]);
@@ -61,6 +62,7 @@ export function normalizeFlight(r,{legacy=false}={}){
  f.review_ack={};for(const [k,v] of Object.entries(r.review_ack||{}))if((Object.hasOwn(issueLabels,k)||['provisional_count','missing_rate','nonnegative_rate','rate_count_conflict','invalid_rate','invalid_count'].includes(k))&&typeof v==='string')f.review_ack[k]=v;
  // v1.1's old checkbox only acknowledged the multiple-rate issue.
  if(!Object.hasOwn(r,'review_ack')&&r.review_required===false&&f.manual_fields.includes('review_required')&&f.rate_candidates.length>1)f.review_ack.multiple_rates=JSON.stringify(f.rate_candidates);
+ if(r.day_order!=null){if(!validDayOrder(r.day_order))throw Error('Invalid same-day flight order key.');f.day_order=r.day_order;}
  return updateReview(f);
 }
 export function parseReport(html){
@@ -92,9 +94,12 @@ export function mergeFlight(old,incoming){if(!old)return incoming;old=normalizeF
  if(incoming.landings_assumed&&old.source_issues.invalid_count)f.source_issues.invalid_count=old.source_issues.invalid_count;
  f.review_ack={...incoming.review_ack,...old.review_ack};
  if(!f.aircraft_id&&old.aircraft_id)f.aircraft_id=old.aircraft_id;
+ // A manually positioned flight retains its order on ordinary report reimports.
+ if(old.day_order)f.day_order=old.day_order;
+ if(f.day_order&&!f.manual_fields.includes('day_order'))f.manual_fields=[...f.manual_fields,'day_order'];
  if(!incoming.rate_source_present&&old.rate_source_present){for(const k of ['aircraft_family','aircraft_icao','airline','mappable','route_lats','route_lons','origin_lat','origin_lon','destination_lat','destination_lon','origin_name','destination_name','origin_source','destination_source'])f[k]=old[k];}
  if(old.manual_fields.some(k=>['visit_departure_icao','visit_arrival_icao'].includes(k)))for(const k of ['from_icao','to_icao','mappable','route_lats','route_lons','origin_lat','origin_lon','destination_lat','destination_lon','origin_name','destination_name','origin_source','destination_source'])f[k]=old[k];
- return updateReview(f);}
+ return normalizeFlight(f);}
 export function mergeMeta(old={},incoming={}){const stale=old.richRates&&!incoming.richRates;const airport={...old.airport};for(const [code,v] of Object.entries(incoming.airport||{})){const prior=airport[code]||{};airport[code]=stale?{...v,...prior}:{...prior,...v,name:v.name||prior.name||'',country:v.country||prior.country||''};}return {...old,airport,baseline:!stale&&incoming.baseline?.total?.flight!=null?incoming.baseline:old.baseline??null,richRates:!!(old.richRates||incoming.richRates)};}
 export function filterFlights(rows,f){const q=(f.search||'').toUpperCase();return ordered(rows).filter(r=>(!f.from||r.departure_date>=f.from)&&(!f.to||r.departure_date<=f.to)&&(!f.type||r.aircraft_icao===f.type)&&(!f.family||r.aircraft_family===f.family)&&(!f.airline||r.airline===f.airline)&&(!f.registration||r.aircraft_registration===f.registration)&&(!f.profileFilter||r.aircraft_id===f.profileFilter)&&(!f.departure||r.visit_departure_icao===f.departure.toUpperCase().trim())&&(!f.arrival||r.visit_arrival_icao===f.arrival.toUpperCase().trim())&&(!f.review|| (f.review==='review'?pendingIssues(r).length>0:f.review==='missing'?r.landing_rate==null:f.review==='assumed'?r.landings_assumed:f.review==='clear'?pendingIssues(r).length===0:pendingIssues(r).some(i=>i.id===f.review)))&&(!q||[r.callsign,r.aircraft_model||'',r.aircraft_icao,r.aircraft_registration,r.visit_departure_icao,r.visit_arrival_icao,r.notes].some(v=>v.toUpperCase().includes(q))));}
 export function airborne(rows,baseline){if(rows.every(f=>f.flight_seconds!=null))return rows.reduce((s,f)=>s+f.flight_seconds,0);return baseline?.signature===signature(rows)?baseline.flight:null;}
