@@ -27,3 +27,32 @@ export function selectProfiles(profiles,totals,filters={},sort='model',direction
  const tie=(a,b)=>a.model.localeCompare(b.model)||a.registration.localeCompare(b.registration)||a.airline.localeCompare(b.airline)||a.id.localeCompare(b.id);
  return Object.values(profiles).filter(p=>{const t=totals[p.id];return (!q||[p.model,p.icao,p.registration,p.airline,p.family].some(v=>v.toUpperCase().includes(q)))&&['model','icao','registration','airline','family'].every(k=>!filters[k]||p[k]===filters[k])&&(!filters.status||(filters.status==='complete'?completeProfile(p):!completeProfile(p)))&&(!filters.activity||(filters.activity==='used'?t.flights>0:t.flights===0))&&(!filters.rate||(filters.rate==='available'?t.average!=null:t.average==null));}).sort((a,b)=>{const av=numeric?totals[a.id][sort]:a[sort],bv=numeric?totals[b.id][sort]:b[sort];if(av==null||bv==null)return av==null&&bv==null?tie(a,b):av==null?1:-1;return direction*(numeric?av-bv:av.localeCompare(bv,undefined,{numeric:true,sensitivity:'base'}))||tie(a,b);});
 }
+
+// Search by all identity fields; whitespace-separated terms may match different fields.
+export function searchAircraft(profiles,query='',{includeId='',excludeId=''}={}){
+ const terms=String(query).trim().toUpperCase().split(/\s+/).filter(Boolean);
+ const compact=s=>s.replace(/[^A-Z0-9]/g,'');
+ return Object.values(profiles).filter(p=>p.id!==excludeId&&(completeProfile(p)||p.id===includeId)&&terms.every(term=>[p.model,p.icao,p.registration,p.airline,p.family].some(v=>v.toUpperCase().includes(term)||(compact(term)&&compact(v.toUpperCase()).includes(compact(term)))))).sort((a,b)=>profileLabel(a).localeCompare(profileLabel(b),undefined,{numeric:true})||a.id.localeCompare(b.id));
+}
+// Reassign persisted and implicit links; preserve every non-aircraft field and review evidence.
+export function reassignAircraftRecords(records,profiles,sourceId,targetId,index=profileIndex(profiles)){
+ const source=profiles[sourceId],target=profiles[targetId];
+ if(!source||!target||sourceId===targetId||!completeProfile(target))throw Error('Select a different, complete destination aircraft.');
+ const out={...records},ids=[];
+ for(const [id,record] of Object.entries(records)){
+  if(record.deleted===true)continue;
+  const f=normalizeFlight(record);
+  if(linkFlight(f,profiles,index).aircraft_id!==sourceId)continue;
+  const identityFields=['aircraft_id','aircraft_icao','aircraft_registration','aircraft_family','airline'];
+  out[id]=normalizeFlight({...f,aircraft_id:targetId,aircraft_icao:target.icao,aircraft_registration:target.registration,aircraft_family:target.family,airline:target.airline,manual_fields:[...new Set([...f.manual_fields,...identityFields])]});
+  ids.push(id);
+ }
+ return {records:out,ids};
+}
+// Plan all changes before writing; reject stale source membership rather than moving unexpected flights.
+export function planAircraftTransfer(shards,profiles,sourceId,targetId,expectedIds){
+ const index=profileIndex(profiles),changes=new Map(),ids=[];
+ for(const [key,records] of shards){const result=reassignAircraftRecords(records,profiles,sourceId,targetId,index);if(result.ids.length){changes.set(key,result.records);ids.push(...result.ids);}}
+ const expected=[...expectedIds].sort();if(JSON.stringify(ids.sort())!==JSON.stringify(expected))throw Error('Linked flights changed on another device. Refresh cloud and try again.');
+ return {changes,count:ids.length};
+}

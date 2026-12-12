@@ -7,3 +7,5 @@
 .profile-filters{margin-bottom:12px}.sort-header{background:transparent;border:0;padding:0;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;white-space:nowrap;text-align:left}.sort-header:hover:not(:disabled),.sort-header:focus-visible{color:var(--accent)}th[aria-sort="ascending"] .sort-header,th[aria-sort="descending"] .sort-header{color:var(--accent)}.sort-header span{margin-left:4px}#profileFilterSummary{margin:10px 0}
 
 button.danger{color:#fca5a5;border-color:#74434b}button.danger:hover:not(:disabled){border-color:#f87171;background:#3d2029}
+
+.aircraft-picker{min-width:0}.aircraft-picker select,.aircraft-picker input{width:100%}.aircraft-picker .muted{margin:4px 0 9px}.transfer-source{font-weight:600;margin-top:12px}#transferError{color:#fecaca}#transferDialog .actions{margin-top:16px}
