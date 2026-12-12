@@ -2,11 +2,20 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function owner(uid) { return request.auth != null && request.auth.uid == uid; }
+    match /users/{uid}/logbook_v2/{bucket} {
+      allow read: if owner(uid);
+      allow create, update: if owner(uid)
+        && (bucket == 'meta' || bucket.matches('y[0-9]{4}_[0-9a-f]'))
+        && request.resource.data.keys().hasOnly(['schema','payload'])
+        && request.resource.data.schema == 2
+        && request.resource.data.payload is string
+        && request.resource.data.payload.size() <= 850000;
+      allow delete: if owner(uid);
+    }
+    // Preserve access to previous immutable snapshots for migration.
     match /users/{uid}/reports/{reportId} {
       allow read, create, update, delete: if owner(uid);
-      match /flights/{flightId} {
-        allow read, create, update, delete: if owner(uid);
-      }
+      match /flights/{flightId} { allow read, create, update, delete: if owner(uid); }
     }
   }
 }

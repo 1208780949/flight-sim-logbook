@@ -1,54 +1,49 @@
-# Flight Sim Logbook v1.0
+# Flight Sim Logbook v1.1
 
-Static website hosted on GitHub Pages; Cloud Firestore holds private, authenticated per-user report snapshots. No backend server or build step is required.
+GitHub Pages static website / Firebase Authentication / Cloud Firestore (Standard). No build step. This version replaces report snapshots with a single editable logbook.
 
-## Try it locally
+## Update an existing installation
 
-1. Extract this ZIP.
-2. Open a terminal in the extracted project folder and run `python -m http.server 8000` (on Windows, `py -m http.server 8000` also works).
-3. Open `http://localhost:8000` and click **Import report**. Choose the original `volanta_report_v17.html` (or a later compatible report). Import is local until you explicitly save to Firestore. Internet access is required for Plotly and its map topology.
+1. Export a JSON backup from v1.0 if desired. Do not delete the old Firestore records.
+2. Extract this ZIP. Preserve the **configured** `firebase-config.js` from your existing repository. The included file is a blank template; do not overwrite your working configuration with it.
+3. In Firebase Console > Firestore Database > Rules, publish the included `firestore.rules`. These preserve access to legacy `/users/{uid}/reports/...` snapshots and add the owner-only `/users/{uid}/logbook_v2/...` path. If this Firebase project also hosts unrelated apps, merge these rules rather than replacing unrelated rules.
+4. Upload the remaining files to the root of the existing GitHub repository, replacing matching names and adding `legacy-model.js` and `plots.js`. Keep `.nojekyll`. No need to change GitHub Pages settings, account, authorized domains or database location.
+5. After the GitHub Pages deployment succeeds, hard refresh (Ctrl+F5), sign in, and import the newer `volanta_report.html` while signed in. Confirm the displayed import summary. Cloud persistence is automatic, including edits and newly added entries. No separate Save to Firestore button.
+6. Alternative: click **Migrate v1.0 report** to copy the latest ready legacy snapshot. It is not deleted. This costs one read per legacy flight and cannot recover rates that the original reader/app did not store. Import the new report afterwards to enrich those same records. Prefer the direct new HTML import when it covers the full flight history.
+7. Check counts and the review queue. Click Refresh cloud to verify persistence, or sign out/in. Legacy snapshots can be retained for rollback; they are not part of v1.1 analytics and are not automatically deleted.
 
-Do not double-click index.html: JavaScript modules require an HTTP(S) origin.
+## New installation
 
-## Configure Firebase
+- Create a Firebase project (Spark plan), register a web app, copy its config into `firebase-config.js` as `export const firebaseConfig = {...};`. Enable email/password authentication and create a user in Authentication > Users. Create the default Firestore Standard database in production mode; publish the included rules. No collection creation required.
+- Create a GitHub public repository, upload this package's files to its root, and enable Settings > Pages > Deploy from a branch > main / (root). Authorize `<username>.github.io` in Firebase Authentication > Settings > Authorized domains.
+- Sign in on the deployed site, then import your report. **Never upload your Volanta HTML or backup JSON to a public GitHub repository.** Firebase client config is not a service-account credential. Keep service-account keys and passwords out of GitHub.
+- Without a configured Firebase project or while signed out, the app operates as an in-memory local preview. Export a backup before leaving; sign-in replaces the preview. Use the signed-in app for normal editing.
 
-1. Go to https://console.firebase.google.com/ and create a project, or use a suitable existing project. Register a **Web** app in Project settings → General → Your apps. Firebase Hosting is not required.
-2. Copy the web app's `firebaseConfig` values into `firebase-config.js`. Use the public web configuration, not an Admin SDK private key, service account JSON, or password. Web API keys identify your Firebase project; access is controlled by Authentication and Firestore rules.
-3. Open Build → Authentication → Get started. Under Sign-in method, enable **Email/Password**. Under Users, add your own email/password account. The website has no registration form.
-4. Under Authentication → Settings → Authorized domains, add your GitHub Pages hostname (e.g. `yourname.github.io`), and `localhost` for local testing if needed.
-5. Open Build → Firestore Database → Create database. Use the default database, select your preferred region, and use production mode. Under Rules, publish the contents of `firestore.rules`. **If this is a shared existing Firebase project, merge these scoped rules into your existing rules rather than replacing unrelated rules.** Ensure no broad existing allow rule exposes the logbook paths.
-6. Optional: exempt `reports.reportText` and `flights.route_lats`/`route_lons` from indexing to reduce index overhead. The app does not query these fields. Consider Firebase usage/budget monitoring.
+## Tabs and behavior
 
-## Publish to GitHub Pages
+- Logbook (default): reverse chronological date, original departure time as hidden tiebreaker, immutable ID as final tiebreaker. Date, callsign, ICAO aircraft model, registration, actual departure/arrival, block time, landings, one signed landing rate, notes, Edit. Add entry. Totals at top cover entire logbook; filtered subtotal below. Date range, aircraft model/family, airline, registration, departure/arrival, review/missing/provisional status, text search (including notes). Filters combine with AND. 50/100/250/all entries per page; CSV exports the filtered entries, without departure time.
+- Aircraft analytics: total flights/block/airborne time, mapping/diversions/landings, block-hour pies for type/family/airline, full great-circle map and synchronized animation controls, category tables. Uses entire logbook independently of Logbook filters. No Others bucket. Original aggregate airborne totals are shown only if matching the underlying imported group membership and block times (or individual airborne durations are known). Otherwise unavailable, never estimated.
+- Airport analytics: unique airports, visits, unresolved endpoints, visit pie and full ranked airport table, airport search. One visit per origin/actual arrival, including twice for same-airport flight. No planned destination visit after diversion.
 
-1. Create a GitHub repository, for example `flight-sim-logbook`. A public repository is sufficient because it contains only the website code and public Firebase web config. Do not add your Volanta reports or JSON backups to it.
-2. Upload the contents of this project folder to the repository root (not the containing directory). Include `.nojekyll`.
-3. In repository Settings → Pages, select **Deploy from a branch**, then `main` and `/(root)`, and save.
-4. Open the site at `https://YOUR-USERNAME.github.io/flight-sim-logbook/` (replace the placeholder and repository name).
-5. Click Sign in, then Import report, then Save to Firestore. On subsequent visits the latest saved report loads automatically, or select an older report from Saved reports.
+## Import decisions
 
-Official references: https://firebase.google.com/docs/web/setup ; https://firebase.google.com/docs/auth/web/password-auth ; https://firebase.google.com/docs/firestore/security/rules-conditions ; https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site
+The supplied new HTML contains 1,260 flights, 1,260 mapped flights, 2,518 airport visits (502 distinct airports), 2,848:57:42 block time, and 2,506:52:41 aggregate flight time. It contains 110 multiple-rate flights, 138 missing-rate flights, but no registration, per-flight airborne duration, notes, or explicit landing count. New parser accepts explicit registration/notes/count fields if a later reader includes them. Missing registrations/notes remain blank. One landing per completed flight is a **provisional assumption** (not the count of raw landing-rate events). Multiple landing rates can represent bounces or multiple landings. Asterisks and a filter identify provisional counts. Confirm or correct counts in Edit. The final recorded signed rate is initially selected; all numeric candidates retained separately for review. Choose one candidate or enter a single custom rate, then tick review complete. Units are unspecified by source; no conversion or sign reversal. Missing rates remain null. Reimport does not undo reviewed rate/count/notes/registration or other manual field overrides. Changed multi-rate source candidates reopen review.
 
-## Functionality
+Departure time is retained exactly as recorded; no timezone inferred. Manual additions have date only, because time is deliberately hidden; same-day entries with missing times sort after entries with known times, then by immutable ID. Editing a date preserves the time-of-day if known. Routes retain imported great-circle geometry; edited or manual routes are regenerated only if both airports have known imported database coordinates. Otherwise unmapped, but visits still count.
 
-- Total completed flights, airborne/flight time, block time, airport visits, mapped flights and diversions.
-- Aircraft ICAO, family and airline/GA tables; airport visits table; original diagnostics and sanity checks.
-- Four side-by-side animated donut charts on wide screens; all positive-value categories retained, not grouped into Others. Hover any slice to see the category, amount and percentage. Use the complete statistics tables to see every category. Charts adapt to smaller screens.
-- Great-circle map, chronology playback (5 flights/s default), pause, restart, show all and seek. The initial view displays all flights without auto-playing. Flights without coordinates still count in the statistics.
-- Filters for dates, type, family, airline, airport and callsign; paginated flight log and CSV/JSON export.
-- Repeat import of a newer complete report creates an independent report snapshot, not a concatenation of flights from overlapping exports. Identical normalized report content is identified by SHA-256 and is not saved twice. Each snapshot is independent; selecting it replaces the displayed dataset. This prevents double-counting across exports.
-- Departure and actual arrival each count as a visit; a same-airport flight counts twice; blank airport codes are not counted. Diversions use the original actual-arrival endpoint and route.
+Imported identity: original departure timestamp/date + callsign + actual endpoint codes, encoded losslessly. No duplicate record is added for identical exports or the supplied v17 and newer HTML (all 1,260 IDs match). Editing does not change ID. If a subsequent source changes original timestamp/callsign/endpoints, or a manually added record is subsequently imported from Volanta, it may appear as a distinct entry because the HTML has no native stable flight ID. No automatic fuzzy merging or delete operation is implemented. Backups are merge imports, not destructive replacements. Existing manual edits take precedence.
 
-## Database design
+## Firestore layout and quota optimization
 
-`users/{uid}/reports/{reportId}` stores metadata, report text, count, creation timestamp, and upload status. `users/{uid}/reports/{reportId}/flights/{flightId}` stores each completed flight with original route coordinates, identifiers, duration, category and endpoint metadata. Owner-only security rules deny unauthenticated access and access by other accounts. Writes use 200-document batches. Only reports marked ready are listed, and the loaded count is verified. Incomplete uploads may leave documents in Firestore; retrying the identical report uses the same ID. Old reports can be removed via recursive deletion in the Firebase console if desired (deleting a parent document alone does not delete its subcollection).
+```
+users/{uid}/logbook_v2/meta
+users/{uid}/logbook_v2/y2023_0 ... y2026_f
+```
 
-## Source limitations
+Each document has `schema: 2` and a JSON string `payload`. Each year is distributed into 16 deterministic hash shards based on immutable record ID, each holding a keyed record map. The metadata document stores airport metadata and baseline airborne aggregates, not duplicate raw report text. Logical record fields include `id`, `departure_date`, `departure_time`, `callsign`, `aircraft_icao`, `aircraft_registration`, `aircraft_family`, `airline`, `visit_departure_icao`, `visit_arrival_icao`, `block_hours`, `flight_seconds`, `landings`, `landings_assumed`, `landing_rate` (number/null), `rate_candidates` (audit only), `review_required`, `notes`, `manual_fields`, `manual`, diversion flag, and route geometry. JSON payload keeps nested fields from generating Firestore index fan-out, but prevents server-side querying of individual flight fields; all queries are client-side. A single-field indexing exemption for `payload` on collection group `logbook_v2` is optional (Firestore > Indexes > Single field > Add exemption; disable ascending, descending and array indexing). No custom index is required for current app.
 
-The supplied v17 HTML embeds individual flight records with **block hours** but not per-flight airborne duration. The original report text supplies overall and group flight times; these are preserved exactly when applicable. A partial selection may not have a known flight time; a dash indicates missing, not zero. Individual flight times are not invented. The model also accepts optional `flight_seconds` or `flight_hours` if future Reader exports provide those fields. The attached report uses validation airport names and some missing coordinates; these are preserved, not corrected. Aircraft family labels are normalized to uppercase to match the original summary table.
-
-This version is a report-import logbook, not a direct live Volanta integration, raw-export parser or manual flight editor. Use Volanta Reader to regenerate your full history and import the new HTML. No private report is included in this distribution. Local preview is in memory only; use JSON backup or Firestore for persistence.
+On sign-in or explicit Refresh cloud, fetch collection once, then perform all filters, pagination, analytics, animation, CSV and backup export locally. No live listener, polling or background database requests. Data from another device appears on explicit refresh or next sign-in/reload. Writes use Firestore transactions on changed shards only, with stale edit detection; untouched shards and unchanged imports incur no extra calls. A failed import may leave some buckets saved; retry the same file to finish. Initial import validates every prospective payload before writing, and checks again inside transactions. Single edited row typically costs 1 document read and 1 document write, plus retries on contention; it rewrites its containing payload, not the whole logbook. No-op import after a successful load incurs 0 additional reads/writes. Fresh sample import: 64 populated shard docs + 1 metadata doc = 65 writes and up to 65 transaction reads (excluding initial empty collection query and retries). Reload 65 document reads vs v1.0's 1,260 flight documents + metadata/list reads. Largest sample shard ~106 KB; max payload 850,000 UTF-8 bytes (below Firestore 1 MiB limit). If the cap is reached, the app rejects the shard rather than truncating; repartitioning would require a later update. Full dataset still transfers to browser; this approach optimizes operation counts at the expense of per-record server-side querying and larger single-edit payloads. Existing v1 snapshots still consume storage until separately removed by the owner.
 
 ## Tests
 
-`node tests.mjs` runs a synthetic test. `node tests.mjs /path/to/volanta_report_v17.html` also runs regression checks against the supplied report: 1,260 flights, 1,178 mapped, 1 diversion, 2,518 visits, 2,848:57:42 block time and 2,506:52:41 flight time; every category's counts and totals and airport visits reconcile. This regression fixture is not included in the repository for privacy. Live Firebase access requires your own configuration and has not been verified here.
+Run `node tests.mjs /path/to/volanta_report.html /path/to/volanta_report_v17.html` (the second argument is optional). Tests reconcile all supplied report totals within source rounding, all three category aggregates, review counts, missing values, sorting, migration IDs, same-airport/diversion logic, edit preservation, duplicate imports and safe payload size. `node --check app.js` checks app syntax. Live Firebase and full browser rendering require deployed configuration and internet access; Chromium navigation in the execution environment was blocked by administrator policy, so browser interaction and live database rules/transactions were not end-to-end verified.

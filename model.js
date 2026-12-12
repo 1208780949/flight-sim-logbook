@@ -1,51 +1,67 @@
-// Pure parsing and aggregation functions, shared with the regression tests.
-export const duration = sec => sec == null ? '—' : `${Math.floor(Math.round(sec)/3600)}:${String(Math.floor(Math.round(sec)/60)%60).padStart(2,'0')}:${String(Math.round(sec)%60).padStart(2,'0')}`;
-export const seconds = str => { const m=String(str).match(/^(\d+):(\d{2}):(\d{2})$/); return m ? +m[1]*3600 + +m[2]*60 + +m[3] : null; };
-const decode = s => s.replace(/&(?:lt|gt|amp|quot|apos|#\d+|#x[0-9a-f]+);/gi,x=>{const k=x.slice(1,-1);return ({lt:'<',gt:'>',amp:'&',quot:'"',apos:"'"})[k]??(k[0]==='#'?String.fromCodePoint(k[1].toLowerCase()==='x'?parseInt(k.slice(2),16):+k.slice(1)):x);});
+import {parseStats,aggregate,duration,seconds,groupFlight} from './legacy-model.js';
+export {parseStats,aggregate,duration,seconds,groupFlight};
+const txt=(v,n=256)=>String(v??'').trim().slice(0,n), num=v=>typeof v==='number'&&Number.isFinite(v);
+export const editable=['departure_date','callsign','aircraft_icao','aircraft_registration','aircraft_family','airline','visit_departure_icao','visit_arrival_icao','block_hours','landings','landing_rate','notes','review_required'];
+export function hash(s){let h=2166136261;for(const c of s){h=Math.imul(h^c.charCodeAt(0),16777619);}return (h>>>0).toString(16).padStart(8,'0');}
+// Identity remains immutable when the user edits fields. Encode full tuple, not a lossy hash.
+export function identity(r){const key=JSON.stringify([r.departure_time||r.departure_date,txt(r.callsign).toUpperCase(),txt(r.visit_departure_icao??r.from_icao).toUpperCase(),txt(r.visit_arrival_icao??r.to_icao).toUpperCase()]);return `${r.departure_date.slice(0,4)}_${Array.from(new TextEncoder().encode(key),b=>b.toString(16).padStart(2,'0')).join('')}`;}
+export function bucket(id){return 'y'+id.slice(0,4)+'_'+(parseInt(hash(id),16)%16).toString(16);}
+export function ordered(rows){return [...rows].sort((a,b)=>b.departure_date.localeCompare(a.departure_date)||b.departure_time.localeCompare(a.departure_time)||b.id.localeCompare(a.id));}
+export function normalizeFlight(r,{legacy=false}={}){
+ if(!r||!/^\d{4}-\d{2}-\d{2}$/.test(r.departure_date)||!num(r.block_hours)||r.block_hours<0||r.block_hours>1000)throw Error('Invalid flight date or block time.');
+ const f={};for(const k of ['departure_date','departure_time','callsign','from_icao','to_icao','aircraft_icao','aircraft_family','airline','origin_name','destination_name','origin_source','destination_source'])f[k]=txt(r[k]);
+ for(const k of ['callsign','from_icao','to_icao','aircraft_icao','aircraft_family','airline'])f[k]=f[k].toUpperCase();
+ f.visit_departure_icao=txt(r.visit_departure_icao??r.from_icao).toUpperCase();f.visit_arrival_icao=txt(r.visit_arrival_icao??r.to_icao).toUpperCase();
+ f.id=txt(r.id,1500)||identity(f);if(!/^\d{4}_[A-Za-z0-9_-]+$/.test(f.id))throw Error('Invalid record ID.');
+ f.aircraft_registration=txt(r.aircraft_registration??r.registration??r.aircraft_tail??r.tail_number??(typeof r.tail==='string'?r.tail:null)).toUpperCase();f.notes=txt(r.notes,10000);
+ f.has_diverted=r.has_diverted===true;f.block_hours=r.block_hours;f.flight_seconds=num(r.flight_seconds)&&r.flight_seconds>=0?r.flight_seconds:num(r.flight_hours)&&r.flight_hours>=0?r.flight_hours*3600:null;
+ const raw=Array.isArray(r.landing_events)?r.landing_events:[];
+ // Keep the source candidates for review only. Exactly one scalar rate is used by the logbook.
+ f.rate_candidates=(Array.isArray(r.rate_candidates)?r.rate_candidates:raw.map(e=>e?.landingRate)).filter(num);
+ f.rate_source_present=r.rate_source_present??(Object.hasOwn(r,'landingRate')||Object.hasOwn(r,'landing_rate')||Object.hasOwn(r,'landing_events'));
+ f.landing_rate=Object.hasOwn(r,'landing_rate')?(num(r.landing_rate)?r.landing_rate:null):num(r.landingRate)?r.landingRate:f.rate_candidates.at(-1)??null;
+ const count=r.landings??r.landing_count??r.landingCount;
+ f.landings=Number.isSafeInteger(count)&&count>=0?count:1;
+ f.landings_assumed=r.landings_assumed??!(Number.isSafeInteger(count)&&count>=0);
+ f.review_required=typeof r.review_required==='boolean'?r.review_required:f.rate_candidates.length>1;
+ f.manual_fields=Array.isArray(r.manual_fields)?r.manual_fields.filter(k=>editable.includes(k)):[];
+ f.manual=r.manual===true;
+ const lat=r.route_lats,lon=r.route_lons;f.mappable=r.mappable===true&&Array.isArray(lat)&&Array.isArray(lon)&&lat.length===lon.length&&lat.length>=2&&lat.length<=2000&&lat.every(x=>num(x)&&Math.abs(x)<=90)&&lon.every(x=>num(x)&&Math.abs(x)<=360);
+ f.route_lats=f.mappable?lat:[];f.route_lons=f.mappable?lon:[];
+ for(const [k,d] of [['origin_lat',f.route_lats[0]],['origin_lon',f.route_lons[0]],['destination_lat',f.route_lats.at(-1)],['destination_lon',f.route_lons.at(-1)]])f[k]=num(r[k])?r[k]:d??null;
+ return f;
+}
 export function parseReport(html){
- const match=/\bconst\s+routes\s*=\s*/.exec(html); if(!match)throw Error('No Volanta Reader routes array found.');
- const start=match.index+match[0].length; let depth=0,quoted=false,escaped=false,end=-1;
- if(html[start]!=='[')throw Error('Expected JSON routes array.');
- for(let i=start;i<html.length;i++){const c=html[i];if(quoted){if(escaped)escaped=false;else if(c==='\\')escaped=true;else if(c==='"')quoted=false;}else if(c==='"')quoted=true;else if(c==='[')depth++;else if(c===']'&&--depth===0){end=i+1;break;}}
- if(end<0)throw Error('Incomplete routes array.');
- const pre=html.match(/<pre\b[^>]*\bid\s*=\s*["']resultsText["'][^>]*>([\s\S]*?)<\/pre>/i); if(!pre)throw Error('Missing original report statistics.');
- return normalize({flights:JSON.parse(html.slice(start,end)),reportText:decode(pre[1])});
+ const m=/\bconst\s+routes\s*=\s*/.exec(html);if(!m)throw Error('No Volanta Reader routes array found.');const start=m.index+m[0].length;let depth=0,q=false,esc=false,end=-1;
+ if(html[start]!=='[')throw Error('Expected JSON routes array.');for(let i=start;i<html.length;i++){const c=html[i];if(q){if(esc)esc=false;else if(c==='\\')esc=true;else if(c==='"')q=false;}else if(c==='"')q=true;else if(c==='[')depth++;else if(c===']'&&--depth===0){end=i+1;break;}}if(end<0)throw Error('Incomplete routes array.');
+ const p=html.match(/<pre\b[^>]*\bid\s*=\s*["']resultsText["'][^>]*>([\s\S]*?)<\/pre>/i);if(!p)throw Error('Missing report statistics.');
+ const text=p[1].replace(/&(?:lt|gt|amp|quot|apos|#\d+|#x[0-9a-f]+);/gi,x=>{const k=x.slice(1,-1);return ({lt:'<',gt:'>',amp:'&',quot:'"',apos:"'"})[k]??(k[0]==='#'?String.fromCodePoint(k[1].toLowerCase()==='x'?parseInt(k.slice(2),16):+k.slice(1)):x);});
+ return fromReport(JSON.parse(html.slice(start,end)),text);
 }
-const clean=(x,max=256)=>String(x??'').trim().slice(0,max);
-const numeric=(x)=>typeof x==='number'&&Number.isFinite(x);
-export function normalize(data){
- if(!Array.isArray(data.flights)||typeof data.reportText!=='string')throw Error('Invalid logbook data.');
- if(data.reportText.length>700000)throw Error('Report statistics exceed the storage limit.');
- const flights=data.flights.map((r,i)=>{
-  if(!r||typeof r!=='object'||!numeric(r.block_hours)||r.block_hours<0||r.block_hours>1000)throw Error(`Invalid block time at flight ${i+1}.`);
-  const f={};for(const k of ['departure_time','departure_date','callsign','from_icao','to_icao','aircraft_icao','aircraft_family','airline','origin_name','destination_name','origin_source','destination_source'])f[k]=clean(r[k]);
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(f.departure_date))throw Error(`Invalid departure date at flight ${i+1}.`);
-  f.aircraft_family=f.aircraft_family.toUpperCase();
-  f.has_diverted=r.has_diverted===true;
-  f.visit_departure_icao=clean(r.visit_departure_icao??r.from_icao); f.visit_arrival_icao=clean(r.visit_arrival_icao??r.to_icao);
-  f.block_hours=r.block_hours; f.flight_seconds=numeric(r.flight_seconds)&&r.flight_seconds>=0?r.flight_seconds:numeric(r.flight_hours)&&r.flight_hours>=0?r.flight_hours*3600:null;
-  const lat=r.route_lats,lon=r.route_lons; f.mappable=r.mappable===true&&Array.isArray(lat)&&Array.isArray(lon)&&lat.length===lon.length&&lat.length>=2&&lat.length<=2000&&lat.every(x=>numeric(x)&&Math.abs(x)<=90)&&lon.every(x=>numeric(x)&&Math.abs(x)<=360);
-  f.route_lats=f.mappable?lat:[];f.route_lons=f.mappable?lon:[];
-  for(const [k,def] of [['origin_lat',f.route_lats[0]],['origin_lon',f.route_lons[0]],['destination_lat',f.route_lats.at(-1)],['destination_lon',f.route_lons.at(-1)]])f[k]=numeric(r[k])?r[k]:def??null;
-  return f;
- }).sort((a,b)=>a.departure_time.localeCompare(b.departure_time));
- return {flights,reportText:data.reportText,source:clean(data.source||'Volanta Reader report'),schema:1};
-}
-export function parseStats(text){
- const result={type:new Map(),family:new Map(),airline:new Map(),airport:new Map(),flightSeconds:null,blockSeconds:null};let section='';
- for(const line of text.split(/\r?\n/)){
-  let m=line.match(/^Total (flight|block) time:\s+(\d+:\d{2}:\d{2})/);if(m)result[m[1]+'Seconds']=seconds(m[2]);
-  if(/^Totals by aircraft ICAO/.test(line)){section='type';continue;}if(/^Totals by aircraft family/.test(line)){section='family';continue;}if(/^Totals by airline/.test(line)){section='airline';continue;}if(/^Airport visits\s*$/.test(line)){section='airport';continue;}if(/^(Airport-visit sanity check|Aggregation sanity checks|Flights skipped on map|Aircraft ICAO types missing)/.test(line)){section='';continue;}
-  if(['type','family','airline'].includes(section)){m=line.match(/^(.+?)\s+(\d[\d,]*)\s+(\d+:\d{2}:\d{2})\s+(\d+:\d{2}:\d{2})\s+[\d,.]+\s*$/);if(m)result[section].set(m[1].trim(),{count:+m[2].replaceAll(',',''),flight:seconds(m[3]),block:seconds(m[4])});}
-  if(section==='airport'){m=line.match(/^(\S+)\s+(\d[\d,]*)\s*(.*)$/);if(m&&m[1]!=='TOTAL'&&m[1]!=='Airport')result.airport.set(m[1],{count:+m[2].replaceAll(',',''),name:m[3].slice(0,49).trim(),country:m[3].slice(49).trim()});}
- }return result;
-}
-export function aggregate(flights){
- const out={type:new Map(),family:new Map(),airline:new Map(),airport:new Map(),block:0,flight:0,known:0,mapped:0,diverted:0,visits:0};
- for(const f of flights){const b=f.block_hours*3600;out.block+=b;if(f.flight_seconds!=null){out.flight+=f.flight_seconds;out.known++;}if(f.mappable)out.mapped++;if(f.has_diverted)out.diverted++;
-  for(const [key,value] of [['type',f.aircraft_icao],['family',f.aircraft_family],['airline',f.airline]]){const name=value||'UNKNOWN';const row=out[key].get(name)||{count:0,block:0,flight:0,known:0};row.count++;row.block+=b;if(f.flight_seconds!=null){row.flight+=f.flight_seconds;row.known++;}out[key].set(name,row);}
-  for(const code of [f.visit_departure_icao,f.visit_arrival_icao])if(code){out.visits++;out.airport.set(code,(out.airport.get(code)||0)+1);}
- }return out;
-}
-export function groupFlight(row,original,full){return row.known===row.count?row.flight:original&&full&&original.count===row.count&&Math.abs(original.block-row.block)<2?original.flight:null;}
-export function selectFlights(flights,filters){const q=filters.search.trim().toUpperCase();return flights.filter(f=>(!filters.from||f.departure_date>=filters.from)&&(!filters.to||f.departure_date<=filters.to)&&(!filters.type||f.aircraft_icao===filters.type)&&(!filters.family||f.aircraft_family===filters.family)&&(!filters.airline||f.airline===filters.airline)&&(!q||[f.callsign,f.visit_departure_icao,f.visit_arrival_icao,f.from_icao,f.to_icao].some(x=>x.toUpperCase().includes(q))));}
+const groupKey={type:'aircraft_icao',family:'aircraft_family',airline:'airline'};
+export function signature(rows){return hash(JSON.stringify(rows.map(f=>[f.id,f.block_hours]).sort((a,b)=>a[0].localeCompare(b[0]))));}
+export function fromReport(rows,text){const flights=rows.map(r=>normalizeFlight(r)),s=parseStats(text),meta={airport:Object.fromEntries(s.airport),baseline:{total:{flight:s.flightSeconds,signature:signature(flights)},type:{},family:{},airline:{}}};
+ for(const [kind,key] of Object.entries(groupKey))for(const [label,v] of s[kind])meta.baseline[kind][label]={...v,signature:signature(flights.filter(f=>(f[key]||'UNKNOWN')===label))};
+ // Prefer full endpoint names over fixed-width report table names.
+ for(const f of flights)for(const [code,name,lat,lon,source] of [[f.visit_departure_icao,f.origin_name,f.origin_lat,f.origin_lon,f.origin_source],[f.visit_arrival_icao,f.destination_name,f.destination_lat,f.destination_lon,f.destination_source]])if(code){const old=meta.airport[code]||{};meta.airport[code]={...old,name:name||old.name||'',...(source==='airports.json'&&num(lat)&&num(lon)?{lat,lon}:{})};}
+ meta.richRates=flights.some(f=>f.rate_source_present);return {flights,meta};}
+export function mergeFlight(old,incoming){if(!old)return incoming;if(old.manual)return old;const f={...incoming,manual_fields:old.manual_fields,manual:old.manual};
+ // Missing fields in older reports must never erase richer data or completed reviews.
+ for(const k of ['aircraft_registration','notes'])if(!incoming[k]&&old[k])f[k]=old[k];
+ if(!incoming.rate_source_present&&old.rate_source_present)for(const k of ['rate_source_present','rate_candidates','landing_rate','review_required'])f[k]=old[k];
+ if(incoming.landings_assumed&&!old.landings_assumed){f.landings=old.landings;f.landings_assumed=false;}
+ if(!incoming.mappable&&old.mappable)for(const k of ['mappable','route_lats','route_lons','origin_lat','origin_lon','destination_lat','destination_lon','origin_name','destination_name','origin_source','destination_source'])f[k]=old[k];
+ if(incoming.flight_seconds==null)f.flight_seconds=old.flight_seconds;
+ for(const k of old.manual_fields)f[k]=old[k];
+ if(old.manual_fields.includes('landings'))f.landings_assumed=old.landings_assumed;
+ if(old.manual_fields.includes('departure_date'))f.departure_time=old.departure_time;
+ if(incoming.rate_source_present&&incoming.rate_candidates.length>1&&JSON.stringify(old.rate_candidates)!==JSON.stringify(incoming.rate_candidates)){f.review_required=true;f.manual_fields=f.manual_fields.filter(k=>k!=='review_required');}
+ if(!incoming.rate_source_present&&old.rate_source_present){for(const k of ['aircraft_family','aircraft_icao','airline','mappable','route_lats','route_lons','origin_lat','origin_lon','destination_lat','destination_lon','origin_name','destination_name','origin_source','destination_source'])f[k]=old[k];}
+ if(old.manual_fields.some(k=>['visit_departure_icao','visit_arrival_icao'].includes(k)))for(const k of ['from_icao','to_icao','mappable','route_lats','route_lons','origin_lat','origin_lon','destination_lat','destination_lon','origin_name','destination_name','origin_source','destination_source'])f[k]=old[k];
+ return f;}
+export function mergeMeta(old={},incoming={}){const stale=old.richRates&&!incoming.richRates;const airport={...old.airport};for(const [code,v] of Object.entries(incoming.airport||{})){const prior=airport[code]||{};airport[code]=stale?{...v,...prior}:{...prior,...v,name:v.name||prior.name||'',country:v.country||prior.country||''};}return {airport,baseline:!stale&&incoming.baseline?.total?.flight!=null?incoming.baseline:old.baseline??null,richRates:!!(old.richRates||incoming.richRates)};}
+export function filterFlights(rows,f){const q=(f.search||'').toUpperCase();return ordered(rows).filter(r=>(!f.from||r.departure_date>=f.from)&&(!f.to||r.departure_date<=f.to)&&(!f.type||r.aircraft_icao===f.type)&&(!f.family||r.aircraft_family===f.family)&&(!f.airline||r.airline===f.airline)&&(!f.registration||r.aircraft_registration===f.registration)&&(!f.departure||r.visit_departure_icao===f.departure.toUpperCase().trim())&&(!f.arrival||r.visit_arrival_icao===f.arrival.toUpperCase().trim())&&(!f.review|| (f.review==='review'?r.review_required:f.review==='missing'?r.landing_rate==null:f.review==='assumed'?r.landings_assumed:!r.review_required))&&(!q||[r.callsign,r.aircraft_icao,r.aircraft_registration,r.visit_departure_icao,r.visit_arrival_icao,r.notes].some(v=>v.toUpperCase().includes(q))));}
+export function airborne(rows,baseline){if(rows.every(f=>f.flight_seconds!=null))return rows.reduce((s,f)=>s+f.flight_seconds,0);return baseline?.signature===signature(rows)?baseline.flight:null;}
+export function greatCircle(a,b){const rad=Math.PI/180;const v=p=>[Math.cos(p.lat*rad)*Math.cos(p.lon*rad),Math.cos(p.lat*rad)*Math.sin(p.lon*rad),Math.sin(p.lat*rad)];const x=v(a),y=v(b),omega=Math.acos(Math.max(-1,Math.min(1,x.reduce((s,n,i)=>s+n*y[i],0))));if(Math.abs(Math.PI-omega)<1e-8)return null;const lat=[],lon=[];for(let i=0;i<40;i++){const t=i/39,den=Math.sin(omega),z=omega<1e-8?x:x.map((n,j)=>(Math.sin((1-t)*omega)*n+Math.sin(t*omega)*y[j])/den);lat.push(Math.atan2(z[2],Math.hypot(z[0],z[1]))/rad);lon.push(Math.atan2(z[1],z[0])/rad);}return [lat,lon];}
+export function remap(f,airports){const a=airports[f.visit_departure_icao],b=airports[f.visit_arrival_icao];f.from_icao=f.visit_departure_icao;f.to_icao=f.visit_arrival_icao;f.origin_name=a?.name||'';f.destination_name=b?.name||'';f.origin_lat=a?.lat??null;f.origin_lon=a?.lon??null;f.destination_lat=b?.lat??null;f.destination_lon=b?.lon??null;f.origin_source=f.destination_source='';const route=a&&b&&[a.lat,a.lon,b.lat,b.lon].every(num)?greatCircle(a,b):null;f.mappable=!!route;[f.route_lats,f.route_lons]=route||[[],[]];return f;}
+export function encodePayload(data){const payload=JSON.stringify(data);if(new TextEncoder().encode(payload).length>850000)throw Error('Storage bucket exceeds safe size; contact developer to repartition. Nothing in this bucket was written.');return payload;}
