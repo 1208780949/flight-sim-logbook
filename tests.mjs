@@ -175,3 +175,16 @@ resetFlightMap();assert.ok(instance.fitted);nodes.basemap.value='classic';await 
 retryFlightMap();nodes.basemap.value='dark';delete window.maplibregl;await renderFlightMap(chronological,classic);assert.equal(classicCalls,2);assert.match(nodes.basemapStatus.textContent,/fallback/);
 retryFlightMap();delete globalThis.window;delete globalThis.document;
 console.log('PASS: vector map 1,260 routes and 2,520 mapped endpoints, date-line splitting both directions, polar bounds, label suppression, animation updates, style switching, camera retention, reset and classic fallback (mocked MapLibre API).');
+
+// Pagination boundaries and sliding numbered windows.
+const {pageState,pageButtons}=await import('./pagination.js');
+assert.deepEqual(pageState(1260,50,0),{page:0,total:26,start:0,end:50});
+assert.deepEqual(pageState(1260,50,25),{page:25,total:26,start:1250,end:1260});
+assert.deepEqual(pageState(0,50,12),{page:0,total:1,start:0,end:0});
+assert.deepEqual(pageState(51,50,25),{page:1,total:2,start:50,end:51});
+assert.deepEqual(pageState(1260,1260,25),{page:0,total:1,start:0,end:1260});
+assert.deepEqual(pageButtons(26,0),[0,1,2,3,4,5,6,null,25]);
+assert.deepEqual(pageButtons(26,13),[0,null,10,11,12,13,14,15,16,null,25]);
+assert.deepEqual(pageButtons(26,25),[0,null,19,20,21,22,23,24,25]);
+for(let total=1;total<=100;total++)for(let current=0;current<total;current++){const nums=pageButtons(total,current).filter(n=>n!==null);assert.equal(nums[0],0);assert.equal(nums.at(-1),total-1);assert.ok(nums.includes(current));assert.equal(new Set(nums).size,nums.length);assert.ok(nums.every((n,i)=>i===0||n>nums[i-1]));}
+console.log('PASS: pagination windows, first/last boundaries, empty results, all rows and clamping after filter shrink.');

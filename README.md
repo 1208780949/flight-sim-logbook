@@ -1,6 +1,16 @@
-# Flight Sim Logbook v1.9
+# Flight Sim Logbook v1.10
 
-## Upgrade from v1.8 to v1.9
+## Upgrade from v1.9 to v1.10
+
+Extract the v1.10 upgrade ZIP into the existing repository root, replacing matching files and adding `pagination.js`. Commit and hard-refresh after deployment. Keep the configured Firebase file. No schema, rules or migration changes, and no report reimport required.
+
+### Logbook pagination
+
+- Synchronized top and bottom navigation: First, Previous, numbered pages, Next, Last, plus direct Go to page. Current page is highlighted. Page labels show the range of filtered entries.
+- Saving or acknowledging an existing flight retains the selected page and restores document and table scroll offsets (horizontal and vertical). If the filtered result shrinks enough to invalidate that page, it clamps to the last available page. Scroll offsets are naturally clamped by the browser if the content becomes shorter.
+- Explicit filter or page-size changes reset to page 1. All navigation and viewport restoration are local, requiring no additional Firestore operations.
+
+## Previous upgrade from v1.8 to v1.9
 
 Extract the v1.9 upgrade ZIP into the existing GitHub Pages repository root, replacing matching files. Keep your configured `firebase-config.js`. Commit and hard-refresh after deployment. No Firestore rule, schema, configuration or migration changes; no report reimport required.
 
