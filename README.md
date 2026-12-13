@@ -1,4 +1,26 @@
-# Flight Sim Logbook v1.10
+# Flight Sim Logbook v1.11
+
+## Upgrade from v1.10 to v1.11
+
+1. Export a JSON backup of the live logbook and close other editing sessions.
+2. Extract the v1.11 upgrade ZIP into the existing repository root, replacing matching files. Preserve the configured `firebase-config.js`.
+3. Commit, let GitHub Pages redeploy, then hard refresh (Ctrl+F5). Sign in and refresh cloud data before applying corrections.
+4. Keep the separately supplied `landing_corrections.json` locally; do not commit it or the PDF to GitHub. In Logbook, click **Import historical corrections**, select the JSON, inspect the preview (optionally export CSV), and click **Apply corrections**. Confirm the prompt.
+5. Check the reported results and export a new backup. The temporary import control can be removed in a future release without removing saved corrections.
+
+No Firestore rule, configuration, schema migration or Volanta report reimport is required. Do not use local preview for the actual correction of your cloud logbook.
+
+### Historical corrections
+
+- Match only by exact departure date, departure airport and actual arrival airport (normalized airport identifiers). No aircraft type, callsign or timestamp matching. No new flights; unmatched or ambiguous rows are skipped. Deleted flights remain deleted.
+- For a match with a missing landing rate, replace both landing rate and block time with the supplied values. Preserve source block-time seconds internally; the normal logbook still displays minute resolution. For any existing numeric landing rate, including zero, preserve both rate and block time. Correct callsign independently for every unique match using the PDF Callsign column, not Flight number.
+- Preserve immutable flight IDs, aircraft assignments, landing counts, notes, date/time and ordering. Mark changed fields as manual corrections to protect them against repeat Volanta imports. The preview recalculates against current records inside the Firestore transaction and aborts if the match decisions changed. It writes only affected flight buckets atomically, subject to transaction size limits. No additional collections or documents. A no-op preview has no write action.
+- The source JSON contains 440 records extracted from the supplied 23-page PDF. Sample dry run on the original 1,260-flight report: 428 unique matches, 12 unmatched, zero ambiguous, 136 missing rates and block times corrected, 292 existing rate/block pairs protected, 96 callsigns corrected, 204 distinct entries changed across 32 buckets. Two flights remain missing landing rates. Actual cloud results may differ after edits. Corrected block times can invalidate historical airborne aggregate signatures; the app then reports airborne totals as unavailable rather than inventing times.
+- Regression and correction-model tests passed: `node tests.mjs REPORT.html OLDER_REPORT.html` and `node tests-corrections.mjs REPORT.html landing_corrections.json` (use the original registration-bearing 1,260-flight report for the latter). JS syntax checks passed. Browser integration was blocked by the test environment; live Firebase transactions are unverified.
+
+---
+
+## Previous release v1.10
 
 ## Upgrade from v1.9 to v1.10
 

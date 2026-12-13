@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {parseReport,bucket,normalizeFlight,mergeFlight} from './model.js';
+import {parseCorrections,planCorrections,correctionPreviewKey} from './landing-corrections.js';
+const [reportPath,correctionPath]=process.argv.slice(2);
+if(!reportPath||!correctionPath)throw Error('Usage: node tests-corrections.mjs REPORT.html landing_corrections.json');
+const {flights}=parseReport(fs.readFileSync(reportPath,'utf8'));
+const source=parseCorrections(fs.readFileSync(correctionPath,'utf8'));
+const toBuckets=records=>{const all=new Map();for(const f of records){const k=bucket(f.id);if(!all.has(k))all.set(k,{});all.get(k)[f.id]=f;}return all;};
+const all=toBuckets(flights),before=JSON.stringify([...all]),plan=planCorrections(all,source),applied=new Map([...all,...plan.changes]);
+assert.equal(JSON.stringify([...all]),before,'Preview must not mutate records');
+assert.deepEqual(plan.counts,{source:440,matched:428,unmatched:12,ambiguous:0,protected:292,filled:136,blockChanged:136,callsignChanged:96,updated:204,unchanged:224});assert.equal(plan.changes.size,32);
+const after=new Map([...applied.values()].flatMap(Object.values).map(f=>[f.id,f]));assert.equal(after.size,flights.length);assert.equal([...after.values()].filter(f=>f.landing_rate==null).length,2);
+const detailBy=new Map(plan.details.filter(d=>d.id).map(d=>[d.id,d]));
+for(const f of flights){const n=after.get(f.id),d=detailBy.get(f.id);assert.ok(n);if(!d||d.status.startsWith('Unchanged'))assert.deepEqual(n,f);else{assert.equal(n.callsign,d.callsign);if(f.landing_rate==null){assert.equal(n.landing_rate,d.landing_rate);assert.equal(n.block_hours,d.block_seconds/3600);assert.ok(n.manual_fields.includes('landing_rate'));assert.ok(n.manual_fields.includes('block_hours'));}else{assert.equal(n.landing_rate,f.landing_rate);assert.equal(n.block_hours,f.block_hours);}if(n.callsign!==f.callsign)assert.ok(n.manual_fields.includes('callsign'));for(const k of Object.keys(f))if(!['callsign','landing_rate','block_hours','manual_fields','review_required'].includes(k))assert.deepEqual(n[k],f[k],k);const merged=mergeFlight(n,f);for(const k of ['id','callsign','landing_rate','block_hours'])assert.equal(merged[k],n[k],`Reimport protection: ${k}`);}}
+assert.equal(planCorrections(applied,source).counts.updated,0);assert.equal(planCorrections(applied,source).changes.size,0);
+const matched=plan.details.find(d=>d.id&&d.oldRate==null),f=flights.find(f=>f.id===matched.id),r=source.find(r=>r.date===matched.date&&r.departure===matched.departure&&r.arrival===matched.arrival);
+const variant=normalizeFlight({...f,aircraft_icao:'ZZZZ',aircraft_family:'TEST',callsign:'DIFFERENT'});assert.equal(planCorrections(toBuckets([variant]),[r]).counts.filled,1);
+const zero=normalizeFlight({...f,landing_rate:0,callsign:'DIFFERENT'});const z=planCorrections(toBuckets([zero]),[r]);const zn=z.changes.get(bucket(zero.id))[zero.id];assert.equal(zn.landing_rate,0);assert.equal(zn.block_hours,zero.block_hours);assert.equal(zn.callsign,r.callsign);
+const duplicate={...f,id:f.id.slice(0,4)+'_duplicate'};assert.equal(planCorrections(toBuckets([f,duplicate]),[r]).counts.ambiguous,1);assert.equal(planCorrections(toBuckets([f,duplicate]),[r]).changes.size,0);assert.equal(planCorrections(toBuckets([f]),[r,r]).counts.ambiguous,2);
+assert.equal(planCorrections(toBuckets([{id:f.id,deleted:true}]),[r]).counts.unmatched,1);
+assert.equal(planCorrections(toBuckets([f]),[{...r,date:'2020-01-01'}]).changes.size,0);
+assert.equal(planCorrections(toBuckets([f]),[{...r,departure:r.arrival,arrival:r.departure}]).changes.size,0);
+assert.notEqual(correctionPreviewKey(planCorrections(toBuckets([f]),[r])),correctionPreviewKey(z));
+assert.throws(()=>parseCorrections(JSON.stringify({schema:'flight-logbook-landing-corrections-v1',rows:[{...r,date:'2024-02-30'}]})));
+assert.throws(()=>parseCorrections(JSON.stringify({schema:'flight-logbook-landing-corrections-v1',rows:[{...r,landing_rate:null}]})));
+console.log('PASS: exact matching, 440 rows, protected rates (including zero), 136 backfills, 96 callsign corrections, 204 changed entries, no new/deleted flights, preserved fields and original IDs, source/logbook ambiguity, deleted-flight skip, stale preview detection, repeat correction/Volanta import protection and malformed input validation.');
