@@ -122,7 +122,7 @@ console.log('PASS: original 1,260-flight chronology unchanged; next position, ar
 const {validateAirportDatabase,airportLookup,recoverRoute,loadAirportDatabase}=await import('./airport-lookup.js');
 const staticDb=validateAirportDatabase(JSON.parse(fs.readFileSync(new URL('./airports.json',import.meta.url),'utf8')));
 assert.equal(Object.keys(staticDb).length,12542);
-assert.deepEqual(staticDb.EGLL,{lat:51.470748,lon:-0.459909});
+assert.deepEqual(staticDb.EGLL,{lat:51.470748,lon:-0.459909,country:'GB'});
 assert.throws(()=>validateAirportDatabase({BAD:{lat:91,lon:0}}));
 assert.throws(()=>validateAirportDatabase({BAD:{lat:0,lon:'1'}}));
 assert.throws(()=>validateAirportDatabase({}));
@@ -188,3 +188,18 @@ assert.deepEqual(pageButtons(26,13),[0,null,10,11,12,13,14,15,16,null,25]);
 assert.deepEqual(pageButtons(26,25),[0,null,19,20,21,22,23,24,25]);
 for(let total=1;total<=100;total++)for(let current=0;current<total;current++){const nums=pageButtons(total,current).filter(n=>n!==null);assert.equal(nums[0],0);assert.equal(nums.at(-1),total-1);assert.ok(nums.includes(current));assert.equal(new Set(nums).size,nums.length);assert.ok(nums.every((n,i)=>i===0||n>nums[i-1]));}
 console.log('PASS: pagination windows, first/last boundaries, empty results, all rows and clamping after filter shrink.');
+
+// v1.13 analytics: complete chronology, signed rates, gaps and reconciled totals.
+{
+const {landingSeries,landingGroups,cumulativeBlock,countryVisits,countryCode,countryName,validRate}=await import('./analytics.js');
+const chronological=ordered(projected).reverse();
+const trend=landingSeries(chronological,50);assert.equal(trend.x.length,1260);assert.equal(trend.rates.filter(x=>x!==null).length,1122);
+for(let i=0;i<chronological.length;i++){const w=chronological.slice(Math.max(0,i-49),i+1).filter(validRate);assert.equal(trend.counts[i],w.length);if(w.length)assert.ok(Math.abs(trend.average[i]-w.reduce((s,f)=>s+f.landing_rate,0)/w.length)<1e-9);else assert.equal(trend.average[i],null);}
+const sample=[{landing_rate:-100,landings:1},{landing_rate:null,landings:1},{landing_rate:0,landings:1},{landing_rate:300,landings:0},{landing_rate:40,landings:2}];
+assert.deepEqual(landingSeries(sample,2).rates,[-100,null,0,null,40]);assert.deepEqual(landingSeries(sample,2).average,[-100,-100,0,0,40]);assert.deepEqual(landingSeries([],50),{x:[],rates:[],average:[],counts:[]});assert.throws(()=>landingSeries(sample,0));
+for(const [kind,key] of [['type','aircraft_icao'],['family','aircraft_family']]){const groups=landingGroups(chronological,key),history=cumulativeBlock(chronological,key);assert.equal(groups.reduce((n,g)=>n+g.flights,0),1260);assert.equal(groups.reduce((n,g)=>n+g.rates,0),1122);assert.equal(history.x.length,1261);assert.equal(history.groups.length,a[kind].size);for(const g of history.groups){assert.equal(g.seconds[0],0);assert.ok(Math.abs(g.total-a[kind].get(g.name).block)<1e-6);assert.ok(g.seconds.every((v,i)=>!i||v>=g.seconds[i-1]));}for(const cursor of [0,1,49,100,1259,1260])assert.ok(Math.abs(history.groups.reduce((n,g)=>n+g.seconds[cursor],0)-aggregate(chronological.slice(0,cursor)).block)<1e-6);for(const g of groups){const values=chronological.filter(f=>(f[key]||'UNKNOWN')===g.name&&validRate(f));assert.equal(g.rates,values.length);assert.equal(g.average,values.length?values.reduce((s,f)=>s+f.landing_rate,0)/values.length:null);}}
+const countries=countryVisits(a.airport,lookup);assert.equal([...countries.values()].reduce((n,v)=>n+v,0),a.visits);assert.equal(countryCode('KS'),'XK');assert.equal(countryName('XK'),'Kosovo');assert.equal(countryCode('ZZ'),'');assert.deepEqual([...countryVisits(new Map([['EGLL',2],['KJFK',1],['UNKNOWN',1]]),lookup)],[['GB',2],['US',1],['UNKNOWN',1]]);
+assert.equal(countryVisits(aggregate([diversion]).airport,lookup).get('US'),2);assert.equal(countryVisits(aggregate([route]).airport,lookup).get('GB'),2);assert.equal(airportLookup(staticDb,{EGLL:{country:'',lat:1,lon:2}}).EGLL.country,'GB');
+console.log(`PASS: 1,122 recorded rates, running averages (all 1,260 points), rate grouping by type/family, cumulative block-time reconciliation at six animation positions; ${countries.size-Number(countries.has('UNKNOWN'))} known country/territory codes; ${countries.get('UNKNOWN')||0} airport visits with unknown country; ${a.visits} visits reconciled.`);
+
+}

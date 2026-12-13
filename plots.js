@@ -8,3 +8,21 @@ function classicMap(rows){const lat=[],lon=[],text=[],points=new Map();for(const
 
 function mapPlot(rows){return renderFlightMap(rows,classicMap);}
 export {pie,mapPlot,resetFlightMap,retryFlightMap};
+
+const chartLayout={...base,margin:{l:72,r:20,t:12,b:60},hovermode:'closest',xaxis:{title:'Flight number (chronological)',gridcolor:'#29384a',zerolinecolor:'#43546b'},yaxis:{gridcolor:'#29384a',zerolinecolor:'#43546b'},legend:{orientation:'h',y:-.22},showlegend:true};
+const emptyNote=text=>[{text,showarrow:false,x:.5,y:.5,xref:'paper',yref:'paper'}];
+export function cumulativePlot(id,series,position){
+ const end=Math.max(0,Math.min(position,series.x.length-1)),x=series.x.slice(0,end+1);
+ const traces=series.groups.map(g=>({type:'scattergl',mode:'lines',name:g.name,x,y:g.seconds.slice(0,end+1).map(s=>s/3600),customdata:g.seconds.slice(0,end+1).map(formatBlock),line:{color:color(g.name),width:2},hovertemplate:'%{fullData.name}<br>Flight %{x}<br>%{customdata} cumulative block time (H:MM)<extra></extra>'}));
+ // Stable axes prevent the chart jumping while the history plays. Legend selections survive updates.
+ return Plotly.react($(id),traces,{...chartLayout,margin:{l:72,r:20,t:12,b:58},legend:{orientation:'v',x:1.02,y:1},xaxis:{...chartLayout.xaxis,range:[0,Math.max(1,series.x.length-1)]},yaxis:{...chartLayout.yaxis,title:'Cumulative block hours',range:[0,Math.max(1,...series.groups.map(g=>g.total/3600))*1.04]},annotations:series.groups.length?[]:emptyNote('No flights')},plotConfig);
+}
+export function landingTrendPlot(series,window,show){
+ const traces=[{type:'scattergl',mode:'markers',name:'Recorded landing rate',x:series.x,y:series.rates,marker:{size:5,color:'#60a5fa',opacity:.65},hovertemplate:'Flight %{x}<br>Landing rate %{y:.2f}<extra></extra>'}];
+ if(show)traces.push({type:'scatter',mode:'lines',name:`${window}-flight running average`,x:series.x,y:series.average,customdata:series.counts,line:{color:'#f4b96b',width:2},connectgaps:false,hovertemplate:'Flight %{x}<br>Average %{y:.2f}<br>%{customdata} recorded rates in window<extra></extra>'});
+ return Plotly.react($('landingTrend'),traces,{...chartLayout,yaxis:{...chartLayout.yaxis,title:'Landing rate (signed raw value)'},annotations:series.rates.some(v=>v!==null)?[]:emptyNote('No recorded landing rates')},plotConfig);
+}
+export function landingBar(id,groups){
+ const valid=groups.filter(g=>g.average!==null),labels=valid.map(g=>g.name);$(id).style.height=`${Math.max(310,valid.length*24+75)}px`;
+ return Plotly.react($(id),[{type:'bar',orientation:'h',y:labels,x:valid.map(g=>g.average),customdata:valid.map(g=>[g.rates,g.flights]),marker:{color:labels.map(color)},hovertemplate:'%{y}<br>Average %{x:.2f}<br>%{customdata[0]} recorded rates / %{customdata[1]} flights<extra></extra>'}],{...chartLayout,margin:{l:125,r:22,t:10,b:45},showlegend:false,xaxis:{...chartLayout.xaxis,title:'Average landing rate (signed raw value)'},yaxis:{...chartLayout.yaxis,autorange:'reversed',automargin:true,type:'category'},annotations:valid.length?[]:emptyNote('No recorded landing rates')},plotConfig);
+}

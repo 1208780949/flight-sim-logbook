@@ -50,7 +50,7 @@ function status(s){$('basemapStatus').textContent=s;}
 function resetCamera(){if(map&&ready){map.fitBounds([[-179,-65],[179,80]],{padding:24,duration:0});}}
 function destroy(){generation++;clearTimeout(timeout);if(popup){popup.remove();popup=null;}if(map){map.remove();map=null;}ready=false;major=[];appliedLabels=null;}
 function cameraState(){if(map&&ready){const c=map.getCenter();camera={center:[c.lng,c.lat],zoom:map.getZoom()};}}
-function displayClassic(reason,classic){destroy();mode='classic';$('mapVector').hidden=true;$('mapClassic').hidden=false;$('majorLabels').disabled=true;$('vectorMapKey').hidden=true;status(reason||'Classic world map · no vector tiles');return classic(latestRows);}
+function displayClassic(reason,classic){destroy();mode='classic';$('mapVector').hidden=true;$('mapClassic').hidden=false;$('majorLabels').disabled=true;$('vectorMapKey').hidden=true;status(reason||'');return classic(latestRows);}
 function sync(){if(!ready||!map)return;for(const [id,data] of Object.entries(latest)){const source=map.getSource('logbook-'+id);if(source)source.setData(data);}}
 function setLabels(){if(map&&ready&&appliedLabels!==labels){for(const id of major)map.setLayoutProperty(id,'visibility',labels?'visible':'none');appliedLabels=labels;}}
 function overlay(){
@@ -75,11 +75,11 @@ export function renderFlightMap(rows,classic){
  try{
   map=new window.maplibregl.Map({container:$('mapVector'),style:styles[requested],center:camera?.center||[0,20],zoom:camera?.zoom??0.8,minZoom:0,maxZoom:16,pitch:0,maxPitch:0,dragRotate:false,touchPitch:false,attributionControl:true});
   map.addControl(new window.maplibregl.NavigationControl({showCompass:false}),'top-right');map.addControl(new window.maplibregl.ScaleControl({unit:'nautical'}),'bottom-left');
-  status('Loading OpenStreetMap vector basemap…');
+  status('');
   timeout=setTimeout(()=>fallback('Vector basemap timed out · classic fallback. Use Retry map to reconnect.'),15000);
   map.once('load',()=>{if(g!==generation)return;clearTimeout(timeout);try{
    for(const layer of map.getStyle().layers||[]){const kind=labelKind(layer);if(kind==='major'){if(layer.layout?.visibility!=='none')major.push(layer.id);}else if(kind==='hidden'||layer.type==='fill-extrusion'||/building|housenumber|aeroway|railway|minor_road|road_minor|road_service|road_path|road_track/.test(layer.id.toLowerCase()))map.setLayoutProperty(layer.id,'visibility','none');}
-   overlay();ready=true;setLabels();sync();if(!camera)resetCamera();status('OpenStreetMap vector tiles · OpenFreeMap · flight routes calculated locally');
+   overlay();ready=true;setLabels();sync();if(!camera)resetCamera();status('');
   }catch(e){fallback('Vector map setup failed · classic fallback. '+e.message);}});
   map.on('error',e=>{if(g!==generation)return;if(ready)status('Some map tiles could not load. Flight overlays remain local; retry or switch map if needed.');else if(!map.isStyleLoaded()&&e.error?.status===404)fallback('Basemap not available · classic fallback.');});
  }catch(e){fallback('Vector map unavailable · classic fallback. '+e.message);}

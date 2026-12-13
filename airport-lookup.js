@@ -1,6 +1,7 @@
 import {greatCircle,updateReview} from './model.js';
+import {countryCode} from './analytics.js';
 
-// The static database contains ICAO keys and coordinates only. Imported report
+// The static database contains ICAO keys, coordinates and optional country codes. Imported report
 // metadata takes precedence when it has a valid coordinate pair.
 export function validCoordinates(p){return !!p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180;}
 export function validateAirportDatabase(data){
@@ -8,7 +9,7 @@ export function validateAirportDatabase(data){
  const out=Object.create(null);
  for(const [code,p] of Object.entries(data)){
   if(!/^[A-Z0-9-]{1,16}$/.test(code)||!validCoordinates(p))throw Error('Invalid airport coordinates for '+code);
-  out[code]={lat:p.lat,lon:p.lon};
+  out[code]={lat:p.lat,lon:p.lon,...(/^[A-Z]{2}$/.test(p.country||'')?{country:p.country}:{})};
  }
  if(!Object.keys(out).length)throw Error('Airport database is empty.');
  return out;
@@ -24,7 +25,7 @@ export function airportLookup(staticAirports={},importedAirports={}){
  for(const [code,p] of Object.entries(importedAirports)){
   if(!p||typeof p!=='object')continue;
   const prior=out[code]||{};
-  out[code]={...prior,name:p.name||prior.name||'',country:p.country||prior.country||'',...(validCoordinates(p)?{lat:p.lat,lon:p.lon,source:'airports.json'}:{})};
+  out[code]={...prior,name:p.name||prior.name||'',country:countryCode(p.country)||countryCode(prior.country)||'',...(validCoordinates(p)?{lat:p.lat,lon:p.lon,source:'airports.json'}:{})};
  }
  return out;
 }
