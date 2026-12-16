@@ -30,3 +30,6 @@ button.danger{color:#fca5a5;border-color:#74434b}button.danger:hover:not(:disabl
 /* v1.14 payware scenery ledger */
 .payware-map{height:clamp(390px,57vh,700px);border:1px solid var(--line);border-radius:8px;overflow:hidden}.payware-upgrade{display:grid;grid-template-columns:1fr 1fr 1.4fr auto;gap:8px;align-items:end;border:1px solid var(--line);padding:10px;border-radius:6px;margin:8px 0}.payware-upgrade label{min-width:0}.payware-upgrade input{width:100%}#paywareError{color:#fecaca}#paywareForm>.actions{margin-top:16px}#paywareRows td{white-space:normal}#paywareRows td:last-child{white-space:nowrap}.payware-cost{white-space:nowrap;font-variant-numeric:tabular-nums}#paywareAirportHint{display:block;margin-top:4px}#paywareRows .muted{display:block;margin-top:3px}@media(max-width:600px){.payware-upgrade{grid-template-columns:1fr 1fr}.payware-map{height:390px}}
 #paywareMetrics{grid-template-columns:repeat(4,minmax(0,1fr))}@media(max-width:900px){#paywareMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:480px){#paywareMetrics{grid-template-columns:1fr}}
+
+/* Foreign-currency upgrade fields wrap on narrow screens. */
+.payware-upgrade{grid-template-columns:repeat(2,minmax(0,1fr))}.payware-upgrade select{width:100%;min-width:0}.payware-upgrade button{justify-self:start}

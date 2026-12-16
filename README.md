@@ -1,9 +1,9 @@
-# Flight Sim Logbook v1.14
+# Flight Sim Logbook v1.15
 
-## Upgrade from v1.13
+## Upgrade from v1.14
 
 1. Export a JSON backup from your current website.
-2. Extract the v1.14 upgrade ZIP over your GitHub Pages repository, including the new `payware.js` and `tests-payware.mjs`. Preserve your configured `firebase-config.js`.
+2. Extract the v1.15 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
 3. Commit, let GitHub Pages redeploy and hard refresh (Ctrl+F5). Sign in and open Payware Airports.
 
 No database migration, rules changes, new Firestore collection, reimport, or file deletions are needed. All existing data is retained. Payware purchases are saved under `meta.payware` in the existing owner-only metadata document, included in JSON backup exports and protected by transactional stale-record checks. Adding, editing or deleting a purchase normally costs one document read and at most one write. Calculations use the complete locally loaded logbook; no separate costs are stored on flight records. No extra Firestore operations are needed for maps, filters, recalculations or toggling costs.
@@ -11,7 +11,7 @@ No database migration, rules changes, new Firestore collection, reimport, or fil
 ## Payware Airports
 
 - Add one airport or a bundle of comma/space-separated ICAO codes, purchase date, store, developer and total base price. Multiple purchases at the same airport are allowed. Add, edit or remove associated upgrades with independent dates and prices, optionally targeting only a subset of the bundle. Delete purchases with confirmation; flights are never deleted by deleting a purchase.
-- One ledger currency, initially GBP; choose another supported two-decimal currency when creating the first purchase. Currency cannot be changed while purchases exist. Convert prices from other currencies before entry. No FX lookup or automatic conversion.
+- One reporting currency, initially GBP; select it when creating the first purchase. It cannot be changed while purchases exist. Each base purchase and upgrade has an independently selectable currency, including Australian dollars (AUD), US dollars (USD), Canadian dollars (CAD), euros (EUR) and GBP; other previously supported currencies remain available. For foreign amounts, enter a fixed manual exchange rate in reporting units per source unit. The amount is converted once, rounded to reporting minor units, and the original amount, currency and rate are retained. No automatic exchange-rate lookup. Existing records are treated as reporting-currency amounts without conversion.
 - Base price and each upgrade are split equally across the relevant airports, with residual pennies assigned in alphabetic ICAO order. For each airport and each purchase event independently, divide the allocated price by the number of distinct logged flights departing from or actually arriving at that airport on or after the event's purchase date (using the flight departure date, inclusive). Both endpoints on the same airport count once for this purpose. A flight using two payware airports receives both contributions. The airport marker rate is the sum of the current per-flight amounts from its base purchases and upgrades. The denominator is max(1, eligible flights); when zero, full allocated cost is shown on the map but is not assigned to any real flight. With mixed upgrade usage the airport marker rate reflects all purchase tranches, not total spend divided by all historical flights.
 - For display, currency rounds to two decimal places, while fractional minor units are retained during calculation; totals reconcile before display rounding. Total spend = allocated + unallocated. Costs update when flights/purchases are added, edited or deleted and as the cloud logbook refreshes; costs are retrospective averages, not fixed costs frozen on each flight. Logbook filters do not affect the denominator.
 - The map uses the existing Plotly geographic basemap and local airport-coordinate lookup. Marker area scales with cost per flight (minimum visible marker); unknown airport coordinates remain listed and included in costs but cannot be plotted. Map hover shows airport, spending, cost per flight and eligible flights. No additional map API key or paid map provider is used.
@@ -33,3 +33,7 @@ Run `node tests.mjs PATH_TO_REGISTRATION_BEARING_VOLANTA_REPORT.html PATH_TO_OLD
 ## v1.14 validation
 
 The complete legacy regression suite passed against both supplied Volanta reports. `node tests-payware.mjs` passed for equal bundle allocation, date boundaries, upgrade subsets, same-airport and two-airport flights, unallocated full-price fallback, expense reconciliation, recalculation, currency validation and stale edit protection. Chromium local-preview workflow passed using the actual HTML and application modules with an in-memory airport database URL and mocked Plotly rendering: create flights, save a bundle and upgrade, inspect proportional marker inputs, toggle logbook costs, edit an upgrade, delete the purchase and retain the flights. Direct navigation was blocked by the test environment; deployed Plotly geographic tile/topology delivery and live Firebase transactions were not tested.
+
+## v1.15 validation
+
+The v1.15 automated tests cover currency labels and selection data, mixed source currencies, independent upgrade conversion, conversion rounding, invalid rates, ledger round trips and unchanged legacy values. Live browser and Firebase testing are not part of this release. Older website versions cannot safely edit foreign-currency purchases because they do not preserve the original currency fields. Update all devices.
