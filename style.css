@@ -36,3 +36,5 @@ button.danger{color:#fca5a5;border-color:#74434b}button.danger:hover:not(:disabl
 
 /* v1.16 pending payware import */
 .payware-import-dialog{max-width:1000px}.import-preview{max-height:50vh;overflow:auto}.import-preview td{white-space:normal}.import-preview .muted{font-size:12px}#paywareImportError{color:#fecaca}#paywarePendingRows td{white-space:normal}#paywarePendingRows td:last-child{white-space:nowrap}
+
+.fx-box{min-width:0;display:grid;gap:6px;align-content:start}.fx-box[hidden]{display:none}.fx-box button{justify-self:start;font-size:.85rem}.fx-status{display:block;font-size:.8rem;overflow-wrap:anywhere}.fx-box input{width:100%}

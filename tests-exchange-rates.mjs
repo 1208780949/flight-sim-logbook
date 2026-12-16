@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {rateRequest,selectHistoricalRate,historicalRate,createRateController} from './exchange-rates.js';
+import {purchaseAmount} from './payware.js';
+const req=rateRequest('2024-06-15','USD','GBP','2026-12-16');
+assert.equal(req.from,'2024-06-05');assert.equal(new URL(req.url).searchParams.get('to'),'2024-06-15');
+const sample=[{date:'2024-06-13',base:'USD',quote:'GBP',rate:.78},{date:'2024-06-17',base:'USD',quote:'GBP',rate:.79},{date:'2024-06-14',base:'USD',quote:'GBP',rate:.785123456},{date:'2024-06-15',base:'EUR',quote:'GBP',rate:.85}];
+assert.deepEqual(selectHistoricalRate(sample,req),{rate:'0.78512346',date:'2024-06-14'});assert.throws(()=>selectHistoricalRate([],req));assert.throws(()=>selectHistoricalRate({},req));assert.throws(()=>rateRequest('2026-12-17','USD','GBP','2026-12-16'));assert.throws(()=>rateRequest('2024-02-30','USD','GBP'));assert.throws(()=>rateRequest('1998-12-31','USD','GBP'));assert.equal(rateRequest('1999-01-04','USD','GBP').from,'1999-01-04');
+for(const currency of ['AUD','CAD','EUR','USD','CHF','NZD','SEK','NOK','DKK','PLN','HKD','SGD'])assert.equal(new URL(rateRequest('2024-06-15',currency,'GBP').url).searchParams.get('base'),currency);
+let calls=0;const fake=async(url,options)=>{calls++;assert.equal(url,req.url);assert.equal(options.credentials,'omit');return {ok:true,json:async()=>sample};};const result=await Promise.all([historicalRate(req.date,req.source,req.target,fake),historicalRate(req.date,req.source,req.target,fake)]);assert.equal(calls,1);assert.deepEqual(result[0],result[1]);await historicalRate(req.date,req.source,req.target,fake);assert.equal(calls,1);assert.equal(purchaseAmount(1000,'USD',result[0].rate,'GBP').price,785);await assert.rejects(historicalRate('2024-06-16','USD','GBP',async()=>({ok:false,status:503})),/503/);
+let fields={date:'2024-06-15',source:'USD',target:'GBP',rate:'0.8'},message='',active=true,requests=[];
+const ctrl=createRateController({read:()=>({...fields}),write:v=>fields.rate=v,status:v=>message=v,isActive:()=>active,lookup:(...args)=>new Promise((resolve,reject)=>requests.push({args,resolve,reject}))});
+await ctrl.update();assert.equal(requests.length,0);assert.equal(fields.rate,'0.8');
+const a=ctrl.update({clear:true});assert.equal(fields.rate,'');fields.date='2024-06-16';const b=ctrl.update({clear:true});requests[1].resolve({rate:'0.79',date:'2024-06-14'});await b;requests[0].resolve({rate:'0.7',date:'2024-06-14'});await a;assert.equal(fields.rate,'0.79');assert.match(message,/previous available day/);
+const c=ctrl.update({force:true});fields.rate='0.81';ctrl.manual();requests[2].resolve({rate:'0.7',date:'2024-06-14'});await c;assert.equal(fields.rate,'0.81');
+const d=ctrl.update({force:true});active=false;ctrl.reset();requests[3].resolve({rate:'0.6',date:'2024-06-14'});await d;assert.equal(fields.rate,'0.81');active=true;
+const e=ctrl.update({force:true});requests[4].reject(Error('offline'));await e;assert.equal(fields.rate,'0.81');assert.match(message,/manually or retry/);
+fields.source='GBP';await ctrl.update({clear:true});assert.equal(fields.rate,'');assert.equal(requests.length,5);
+console.log('PASS: rate direction, weekend selection, date bounds, supported currencies, no future quotes, cache/deduplication, conversion, HTTP failure, manual override, edit preservation and stale response protection.');
