@@ -1,12 +1,16 @@
-# Flight Sim Logbook v1.18
+# Flight Sim Logbook v1.19
 
-## Upgrade from v1.17
+## Upgrade from v1.18
 
 1. Export a JSON backup from your current website.
-2. Extract the v1.18 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
+2. Extract the v1.19 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
 3. Commit, let GitHub Pages redeploy and hard refresh (Ctrl+F5). Sign in and open Payware Airports.
 
 No database migration, rules changes, new Firestore collection, reimport, or file deletions are needed. All existing data is retained. Payware purchases are saved under `meta.payware` in the existing owner-only metadata document, included in JSON backup exports and protected by transactional stale-record checks. Adding, editing or deleting a purchase normally costs one document read and at most one write. Calculations use the complete locally loaded logbook; no separate costs are stored on flight records. No extra Firestore operations are needed for maps, filters, recalculations or toggling costs.
+
+## v1.19 — Fivefold smaller payware markers
+
+All payware airport marker diameters and outlines are reduced to one fifth of v1.18. At normal projection scale, completed markers have a maximum target diameter of 5 pixels and minimum 0.5 pixels; pending markers have a diameter of 1 pixel. Zoom scaling, cost-proportional area above the minimum, map state, hover details and the aircraft map are unchanged. Very small markers can be subpixel at low zoom. No data or Firestore changes.
 
 ## v1.18 — Zoom-scaled markers and store currency defaults
 

@@ -5,19 +5,19 @@ for(const name of ['Orbx','ORBX','orbx','  oRbX  '])assert.equal(storePurchaseCu
 for(const name of ['Simmarket','SIMMARKET','simMarket','  SIMMARKET  '])assert.equal(storePurchaseCurrency(name,'USD'),'EUR');
 for(const name of ['','Another store','Orbx partner',null])assert.equal(storePurchaseCurrency(name,'CAD'),'CAD');
 assert.equal(storePurchaseCurrency('orbx','AUD'),'AUD');
-assert.deepEqual(paywareMarkerSizes([100,25,0],2),[[25,12.5,2.5],[5,5]]);
-assert.deepEqual(paywareMarkerSizes([100,25,0],2,2),[[50,25,5],[10,10]]);
-assert.deepEqual(paywareMarkerSizes([100,25,0],1,.5),[[12.5,6.25,1.25],[2.5]]);
+assert.deepEqual(paywareMarkerSizes([100,25,0],2),[[5,2.5,0.5],[1,1]]);
+assert.deepEqual(paywareMarkerSizes([100,25,0],2,2),[[10,5,1],[2,2]]);
+assert.deepEqual(paywareMarkerSizes([100,25,0],1,.5),[[2.5,1.25,0.25],[0.5]]);
 assert.deepEqual(paywareMarkerSizes([],0,3),[[],[]]);
-assert.deepEqual(paywareMarkerSizes([0],1,NaN),[[2.5],[5]]);
+assert.deepEqual(paywareMarkerSizes([0],1,NaN),[[0.5],[1]]);
 const handlers=[],calls=[],gd={_fullLayout:{geo:{projection:{scale:1}}},on:(name,fn)=>{assert.equal(name,'plotly_relayout');handlers.push(fn);}};
 globalThis.document={getElementById:id=>{assert.equal(id,'paywareMap');return gd;}};
 globalThis.Plotly={react:async (target,traces,layout)=>{assert.equal(target,gd);assert.equal(layout.uirevision,'payware-map');calls.push(['react',traces.map(t=>t.marker.size)]);},restyle:async(target,update,indices)=>{assert.equal(target,gd);assert.deepEqual(indices,[0,1]);calls.push(['restyle',update['marker.size']]);}};
 const points=[{lat:1,lon:2,costPerFlight:100},{lat:3,lon:4,costPerFlight:25}],pending=[{lat:5,lon:6}];
-await paywarePlot(points,pending);assert.deepEqual(calls.at(-1),['react',[[25,12.5],[5]]]);assert.equal(handlers.length,1);
+await paywarePlot(points,pending);assert.deepEqual(calls.at(-1),['react',[[5,2.5],[1]]]);assert.equal(handlers.length,1);
 function zoom(v){gd._fullLayout.geo.projection.scale=v;handlers[0]();}
-zoom(3);assert.deepEqual(calls.at(-1),['restyle',[[75,37.5],[15]]]);const n=calls.length;zoom(3);assert.equal(calls.length,n);
-await paywarePlot(points.slice(0,1),pending);assert.equal(handlers.length,1);assert.deepEqual(calls.at(-1),['react',[[75],[15]]]);
-zoom(1);assert.deepEqual(calls.at(-1),['restyle',[[25],[5]]]);
+zoom(3);assert.deepEqual(calls.at(-1),['restyle',[[15,7.5],[3]]]);const n=calls.length;zoom(3);assert.equal(calls.length,n);
+await paywarePlot(points.slice(0,1),pending);assert.equal(handlers.length,1);assert.deepEqual(calls.at(-1),['react',[[15],[3]]]);
+zoom(1);assert.deepEqual(calls.at(-1),['restyle',[[5],[1]]]);
 await paywarePlot([],[]);zoom(2);assert.deepEqual(calls.at(-1),['restyle',[[],[]]]);
 console.log('PASS: exact case-insensitive store defaults, cost-proportional diameter, zoom in/out/reset, pending marker scaling, no pan restyles, rerender and single event listener.');

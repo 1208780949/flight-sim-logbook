@@ -34,7 +34,7 @@ const paywareMapStates=new WeakMap();
 export function paywareMarkerSizes(costs,pendingCount,scale=1){
  const zoom=Number.isFinite(scale)&&scale>0?scale:1;
  const max=costs.reduce((m,c)=>Math.max(m,c),1);
- return [costs.map(c=>Math.max(2.5,25*Math.sqrt(Math.max(0,c)/max))*zoom),Array.from({length:pendingCount},()=>5*zoom)];
+ return [costs.map(c=>Math.max(0.5,5*Math.sqrt(Math.max(0,c)/max))*zoom),Array.from({length:pendingCount},()=>1*zoom)];
 }
 function projectionScale(gd){const v=gd._fullLayout?.geo?.projection?.scale;return Number.isFinite(v)&&v>0?v:1;}
 function rescalePayware(gd,state,scale){
@@ -47,7 +47,7 @@ export async function paywarePlot(points,pending=[]){
  const state={costs:points.map(p=>p.costPerFlight),pendingCount:pending.length,scale,handler:previous?.handler};
  paywareMapStates.set(gd,state);
  const [completedSizes,pendingSizes]=paywareMarkerSizes(state.costs,state.pendingCount,scale);
- await Plotly.react(gd,[{type:'scattergeo',mode:'markers',lat:points.map(p=>p.lat),lon:points.map(p=>p.lon),text:points.map(p=>p.hover),hovertemplate:'%{text}<extra></extra>',marker:{size:completedSizes,sizemode:'diameter',color:'#f4b96b',opacity:.8,line:{width:1,color:'#ffdeb0'}}},{type:'scattergeo',mode:'markers',lat:pending.map(p=>p.lat),lon:pending.map(p=>p.lon),text:pending.map(p=>p.hover),hovertemplate:'%{text}<extra></extra>',marker:{size:pendingSizes,symbol:'circle-open',color:'#70b5f5',line:{width:1}}}],{...base,showlegend:false,uirevision:'payware-map',geo:{projection:{type:'natural earth'},showland:true,showocean:true,showcountries:true,showlakes:true,landcolor:'#233348',oceancolor:'#0b1420',lakecolor:'#0b1420',countrycolor:'#43546b',coastlinecolor:'#52647b',bgcolor:'#121c29'},annotations:points.length||pending.length?[]:emptyNote('No mapped payware airports')},plotConfig);
+ await Plotly.react(gd,[{type:'scattergeo',mode:'markers',lat:points.map(p=>p.lat),lon:points.map(p=>p.lon),text:points.map(p=>p.hover),hovertemplate:'%{text}<extra></extra>',marker:{size:completedSizes,sizemode:'diameter',color:'#f4b96b',opacity:.8,line:{width:0.2,color:'#ffdeb0'}}},{type:'scattergeo',mode:'markers',lat:pending.map(p=>p.lat),lon:pending.map(p=>p.lon),text:pending.map(p=>p.hover),hovertemplate:'%{text}<extra></extra>',marker:{size:pendingSizes,symbol:'circle-open',color:'#70b5f5',line:{width:0.2}}}],{...base,showlegend:false,uirevision:'payware-map',geo:{projection:{type:'natural earth'},showland:true,showocean:true,showcountries:true,showlakes:true,landcolor:'#233348',oceancolor:'#0b1420',lakecolor:'#0b1420',countrycolor:'#43546b',coastlinecolor:'#52647b',bgcolor:'#121c29'},annotations:points.length||pending.length?[]:emptyNote('No mapped payware airports')},plotConfig);
  if(paywareMapStates.get(gd)!==state)return;
  if(!state.handler&&typeof gd.on==='function'){
   state.handler=()=>{const current=paywareMapStates.get(gd);if(current)Promise.resolve(rescalePayware(gd,current,projectionScale(gd))).catch(()=>{});};
