@@ -33,3 +33,6 @@ button.danger{color:#fca5a5;border-color:#74434b}button.danger:hover:not(:disabl
 
 /* Foreign-currency upgrade fields wrap on narrow screens. */
 .payware-upgrade{grid-template-columns:repeat(2,minmax(0,1fr))}.payware-upgrade select{width:100%;min-width:0}.payware-upgrade button{justify-self:start}
+
+/* v1.16 pending payware import */
+.payware-import-dialog{max-width:1000px}.import-preview{max-height:50vh;overflow:auto}.import-preview td{white-space:normal}.import-preview .muted{font-size:12px}#paywareImportError{color:#fecaca}#paywarePendingRows td{white-space:normal}#paywarePendingRows td:last-child{white-space:nowrap}

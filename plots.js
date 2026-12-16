@@ -28,7 +28,7 @@ export function landingBar(id,groups){
 }
 
 // Separate lightweight geographic map; no change to the animated aircraft map.
-export function paywarePlot(points){
+export function paywarePlot(points,pending=[]){
  const max=Math.max(1,...points.map(p=>p.costPerFlight));
- return Plotly.react($('paywareMap'),[{type:'scattergeo',mode:'markers',lat:points.map(p=>p.lat),lon:points.map(p=>p.lon),text:points.map(p=>p.hover),hovertemplate:'%{text}<extra></extra>',marker:{size:points.map(p=>p.costPerFlight),sizemode:'area',sizeref:2*max/(42*42),sizemin:4,color:'#f4b96b',opacity:.8,line:{width:1,color:'#ffdeb0'}}}],{...base,showlegend:false,uirevision:'payware-map',geo:{projection:{type:'natural earth'},showland:true,showocean:true,showcountries:true,showlakes:true,landcolor:'#233348',oceancolor:'#0b1420',lakecolor:'#0b1420',countrycolor:'#43546b',coastlinecolor:'#52647b',bgcolor:'#121c29'},annotations:points.length?[]:emptyNote('No mapped payware airports')},plotConfig);
+ return Plotly.react($('paywareMap'),[{type:'scattergeo',mode:'markers',lat:points.map(p=>p.lat),lon:points.map(p=>p.lon),text:points.map(p=>p.hover),hovertemplate:'%{text}<extra></extra>',marker:{size:points.map(p=>p.costPerFlight),sizemode:'area',sizeref:2*max/(42*42),sizemin:4,color:'#f4b96b',opacity:.8,line:{width:1,color:'#ffdeb0'}}},{type:'scattergeo',mode:'markers',lat:pending.map(p=>p.lat),lon:pending.map(p=>p.lon),text:pending.map(p=>p.hover),hovertemplate:'%{text}<extra></extra>',marker:{size:9,symbol:'circle-open',color:'#70b5f5',line:{width:2}}}],{...base,showlegend:false,uirevision:'payware-map',geo:{projection:{type:'natural earth'},showland:true,showocean:true,showcountries:true,showlakes:true,landcolor:'#233348',oceancolor:'#0b1420',lakecolor:'#0b1420',countrycolor:'#43546b',coastlinecolor:'#52647b',bgcolor:'#121c29'},annotations:points.length||pending.length?[]:emptyNote('No mapped payware airports')},plotConfig);
 }

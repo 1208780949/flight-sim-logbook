@@ -1,1 +1,1 @@
-{"name":"flight-sim-logbook","version":"1.15.0","private":true,"type":"module","scripts":{"test":"node tests.mjs","test:payware":"node tests-payware.mjs"}}
+{"name":"flight-sim-logbook","version":"1.16.0","private":true,"type":"module","scripts":{"test":"node tests.mjs","test:payware":"node tests-payware.mjs","test:payware-import":"node tests-payware-import.mjs"}}

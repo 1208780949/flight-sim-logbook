@@ -1,12 +1,20 @@
-# Flight Sim Logbook v1.15
+# Flight Sim Logbook v1.16
 
-## Upgrade from v1.14
+## Upgrade from v1.15
 
 1. Export a JSON backup from your current website.
-2. Extract the v1.15 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
+2. Extract the v1.16 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
 3. Commit, let GitHub Pages redeploy and hard refresh (Ctrl+F5). Sign in and open Payware Airports.
 
 No database migration, rules changes, new Firestore collection, reimport, or file deletions are needed. All existing data is retained. Payware purchases are saved under `meta.payware` in the existing owner-only metadata document, included in JSON backup exports and protected by transactional stale-record checks. Adding, editing or deleting a purchase normally costs one document read and at most one write. Calculations use the complete locally loaded logbook; no separate costs are stored on flight records. No extra Firestore operations are needed for maps, filters, recalculations or toggling costs.
+
+## v1.16 — Import payware airports from CSV
+
+Open Payware Airports → **Import airports CSV**, select a local CSV, review the rows and click **Import pending airports**. Supported headers (case-insensitive, in any order): `WKT,name,description`. Example: `POINT (-74.1744624 40.6895314),KEWR,Drzewicki Design - IniBuilds Store`. Standard comma-delimited CSV, quoted fields, UTF-8 BOM and CRLF supported. `name` is the airport identifier. The last spaced dash in the description separates developer and store; if absent, the description becomes developer and store is blank. The source description is retained in pending metadata. No data is inferred for missing price, currency, or purchase date. Invalid rows and duplicate airport identifiers are shown and skipped; repeat imports do not overwrite an existing purchase (including bundles) or pending record. Limits: 2 MB, 5,000 records per file, and the existing Firestore metadata size limit.
+
+Pending purchase details are stored separately in `meta.paywareDrafts`, included in backup exports, and excluded from financial totals, flight costs and cost-per-flight ranking. They appear as hollow blue markers on the payware map. Known reference coordinates take precedence over valid WKT longitude/latitude; WKT provides a payware-only fallback, preserved in `meta.paywareLocations` after completion. Missing coordinates do not prevent import. Use **Complete purchase** to open the existing purchase editor with airport, developer and store filled, date and price blank. Verify the source details and enter the real date, price, currency and any upgrades. Saving atomically creates a regular purchase and removes the selected pending record. Other pending records are not silently removed, even if manually included in a bundle; remove those separately if appropriate. Pending entries can be removed without changing any flight. Import and completion each use one metadata transaction; no flight records are written. Only the payware CSV import is restored, not historical logbook or backup import. CSV remains local; do not commit private purchase data to GitHub.
+
+Run `node tests-payware-import.mjs` (optional argument: sample CSV path). The actual supplied two-row CSV, duplicate checks, quoted fields, missing values, cost exclusion, atomic completion and regression tests passed. Chromium local-preview integration passed with the actual CSV, two pending map markers, blank date/price, completed purchase, and repeat-import blocking; Plotly was mocked. Live Firestore and map delivery not tested.
 
 ## Payware Airports
 
