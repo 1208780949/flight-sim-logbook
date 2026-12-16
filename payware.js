@@ -1,6 +1,11 @@
 // Purchase ledger: accounting prices are integer minor units in a common reporting currency.
 // Foreign purchases retain their original amount, currency and fixed manual exchange rate.
 export const currencies=['GBP','USD','EUR','CAD','AUD','NZD','CHF','SEK','NOK','DKK','PLN','HKD','SGD'];
+// Store defaults apply only to new purchases; saved or explicitly chosen currencies take precedence.
+export function storePurchaseCurrency(store,reportingCurrency){
+ const name=String(store??'').trim().toLowerCase();
+ return name==='orbx'?'AUD':name==='simmarket'?'EUR':reportingCurrency;
+}
 export const currencyLabel=c=>`${c} — ${new Intl.DisplayNames(['en'],{type:'currency'}).of(c)}`;
 const code=v=>String(v??'').trim().toUpperCase();
 export function airportCodes(v){const a=Array.isArray(v)?v:String(v??'').split(/[\s,;]+/);const out=[...new Set(a.map(code).filter(Boolean))].sort();if(!out.length||out.length>200||out.some(x=>!/^[A-Z0-9-]{1,16}$/.test(x)))throw Error('Enter 1–200 valid airport identifiers.');return out;}

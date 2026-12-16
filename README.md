@@ -1,12 +1,20 @@
-# Flight Sim Logbook v1.17
+# Flight Sim Logbook v1.18
 
-## Upgrade from v1.16
+## Upgrade from v1.17
 
 1. Export a JSON backup from your current website.
-2. Extract the v1.17 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
+2. Extract the v1.18 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
 3. Commit, let GitHub Pages redeploy and hard refresh (Ctrl+F5). Sign in and open Payware Airports.
 
 No database migration, rules changes, new Firestore collection, reimport, or file deletions are needed. All existing data is retained. Payware purchases are saved under `meta.payware` in the existing owner-only metadata document, included in JSON backup exports and protected by transactional stale-record checks. Adding, editing or deleting a purchase normally costs one document read and at most one write. Calculations use the complete locally loaded logbook; no separate costs are stored on flight records. No extra Firestore operations are needed for maps, filters, recalculations or toggling costs.
+
+## v1.18 — Zoom-scaled markers and store currency defaults
+
+Both completed and pending payware airport marker diameters now scale in direct proportion to the geographic projection zoom. At normal scale, the maximum completed diameter is 25 pixels (minimum 2.5) and pending diameter is 5 pixels. Cost-proportional area is retained above the minimum; zooming and resetting preserve the relative sizes. Panning does not alter the marker sizes. The aircraft animation map is unchanged.
+
+New purchases and imported pending purchases default to AUD for store `Orbx` and EUR for `Simmarket`, matching case-insensitively after trimming whitespace. Other stores default to the ledger reporting currency. Changing the store updates this default until the purchase currency is explicitly selected. Existing saved purchases retain their currency and exchange rate. New upgrades continue to inherit the selected purchase currency, with individual override available. Historical exchange-rate lookup runs when the store default changes the currency and a purchase date is available. No additional Firestore operations or metadata changes.
+
+Validation: `node tests-payware-map.mjs` and all prior regression suites passed. Chromium local-preview interaction tests passed for store defaults, manual overrides, imported pending purchases, saved-rate protection and zoom updates using mocked Plotly and exchange-rate responses. Live geographic rendering and Firebase were not tested.
 
 ## v1.17 — Smaller payware markers and historical exchange rates
 

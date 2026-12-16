@@ -28,7 +28,30 @@ export function landingBar(id,groups){
 }
 
 // Separate lightweight geographic map; no change to the animated aircraft map.
-export function paywarePlot(points,pending=[]){
- const max=Math.max(1,...points.map(p=>p.costPerFlight));
- return Plotly.react($('paywareMap'),[{type:'scattergeo',mode:'markers',lat:points.map(p=>p.lat),lon:points.map(p=>p.lon),text:points.map(p=>p.hover),hovertemplate:'%{text}<extra></extra>',marker:{size:points.map(p=>p.costPerFlight),sizemode:'area',sizeref:2*max/(25*25),sizemin:2.5,color:'#f4b96b',opacity:.8,line:{width:1,color:'#ffdeb0'}}},{type:'scattergeo',mode:'markers',lat:pending.map(p=>p.lat),lon:pending.map(p=>p.lon),text:pending.map(p=>p.hover),hovertemplate:'%{text}<extra></extra>',marker:{size:5,symbol:'circle-open',color:'#70b5f5',line:{width:1}}}],{...base,showlegend:false,uirevision:'payware-map',geo:{projection:{type:'natural earth'},showland:true,showocean:true,showcountries:true,showlakes:true,landcolor:'#233348',oceancolor:'#0b1420',lakecolor:'#0b1420',countrycolor:'#43546b',coastlinecolor:'#52647b',bgcolor:'#121c29'},annotations:points.length||pending.length?[]:emptyNote('No mapped payware airports')},plotConfig);
+// Scattergeo markers are screen-space pixels by default. Rescale their diameters
+// with the geographic projection scale, without resetting the user's viewport.
+const paywareMapStates=new WeakMap();
+export function paywareMarkerSizes(costs,pendingCount,scale=1){
+ const zoom=Number.isFinite(scale)&&scale>0?scale:1;
+ const max=costs.reduce((m,c)=>Math.max(m,c),1);
+ return [costs.map(c=>Math.max(2.5,25*Math.sqrt(Math.max(0,c)/max))*zoom),Array.from({length:pendingCount},()=>5*zoom)];
+}
+function projectionScale(gd){const v=gd._fullLayout?.geo?.projection?.scale;return Number.isFinite(v)&&v>0?v:1;}
+function rescalePayware(gd,state,scale){
+ if(paywareMapStates.get(gd)!==state||scale===state.scale)return;
+ state.scale=scale;
+ return Plotly.restyle(gd,{'marker.size':paywareMarkerSizes(state.costs,state.pendingCount,scale)},[0,1]);
+}
+export async function paywarePlot(points,pending=[]){
+ const gd=$('paywareMap'),previous=paywareMapStates.get(gd),scale=projectionScale(gd);
+ const state={costs:points.map(p=>p.costPerFlight),pendingCount:pending.length,scale,handler:previous?.handler};
+ paywareMapStates.set(gd,state);
+ const [completedSizes,pendingSizes]=paywareMarkerSizes(state.costs,state.pendingCount,scale);
+ await Plotly.react(gd,[{type:'scattergeo',mode:'markers',lat:points.map(p=>p.lat),lon:points.map(p=>p.lon),text:points.map(p=>p.hover),hovertemplate:'%{text}<extra></extra>',marker:{size:completedSizes,sizemode:'diameter',color:'#f4b96b',opacity:.8,line:{width:1,color:'#ffdeb0'}}},{type:'scattergeo',mode:'markers',lat:pending.map(p=>p.lat),lon:pending.map(p=>p.lon),text:pending.map(p=>p.hover),hovertemplate:'%{text}<extra></extra>',marker:{size:pendingSizes,symbol:'circle-open',color:'#70b5f5',line:{width:1}}}],{...base,showlegend:false,uirevision:'payware-map',geo:{projection:{type:'natural earth'},showland:true,showocean:true,showcountries:true,showlakes:true,landcolor:'#233348',oceancolor:'#0b1420',lakecolor:'#0b1420',countrycolor:'#43546b',coastlinecolor:'#52647b',bgcolor:'#121c29'},annotations:points.length||pending.length?[]:emptyNote('No mapped payware airports')},plotConfig);
+ if(paywareMapStates.get(gd)!==state)return;
+ if(!state.handler&&typeof gd.on==='function'){
+  state.handler=()=>{const current=paywareMapStates.get(gd);if(current)Promise.resolve(rescalePayware(gd,current,projectionScale(gd))).catch(()=>{});};
+  gd.on('plotly_relayout',state.handler);
+ }
+ return rescalePayware(gd,state,projectionScale(gd));
 }
