@@ -26,3 +26,9 @@ export function landingBar(id,groups){
  const valid=groups.filter(g=>g.average!==null),labels=valid.map(g=>g.name);$(id).style.height=`${Math.max(310,valid.length*24+75)}px`;
  return Plotly.react($(id),[{type:'bar',orientation:'h',y:labels,x:valid.map(g=>g.average),customdata:valid.map(g=>[g.rates,g.flights]),marker:{color:labels.map(color)},hovertemplate:'%{y}<br>Average %{x:.2f}<br>%{customdata[0]} recorded rates / %{customdata[1]} flights<extra></extra>'}],{...chartLayout,margin:{l:125,r:22,t:10,b:45},showlegend:false,xaxis:{...chartLayout.xaxis,title:'Average landing rate (signed raw value)'},yaxis:{...chartLayout.yaxis,autorange:'reversed',automargin:true,type:'category'},annotations:valid.length?[]:emptyNote('No recorded landing rates')},plotConfig);
 }
+
+// Separate lightweight geographic map; no change to the animated aircraft map.
+export function paywarePlot(points){
+ const max=Math.max(1,...points.map(p=>p.costPerFlight));
+ return Plotly.react($('paywareMap'),[{type:'scattergeo',mode:'markers',lat:points.map(p=>p.lat),lon:points.map(p=>p.lon),text:points.map(p=>p.hover),hovertemplate:'%{text}<extra></extra>',marker:{size:points.map(p=>p.costPerFlight),sizemode:'area',sizeref:2*max/(42*42),sizemin:4,color:'#f4b96b',opacity:.8,line:{width:1,color:'#ffdeb0'}}}],{...base,showlegend:false,uirevision:'payware-map',geo:{projection:{type:'natural earth'},showland:true,showocean:true,showcountries:true,showlakes:true,landcolor:'#233348',oceancolor:'#0b1420',lakecolor:'#0b1420',countrycolor:'#43546b',coastlinecolor:'#52647b',bgcolor:'#121c29'},annotations:points.length?[]:emptyNote('No mapped payware airports')},plotConfig);
+}
