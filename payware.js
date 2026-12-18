@@ -27,11 +27,44 @@ function eventAmount(e,currency){if(e.sourceCurrency==null){if(e.sourcePrice!=nu
 export function originalMoney(e,reportingCurrency){return e.sourceCurrency?`${money(e.sourcePrice,e.sourceCurrency)} ${e.sourceCurrency} → ${money(e.price,reportingCurrency)} ${reportingCurrency}`:money(e.price,reportingCurrency);}
 export function validatePurchase(p,currency='GBP'){if(!p||typeof p.id!=='string'||!/^p-[a-z0-9-]{1,80}$/.test(p.id)||!validDate(p.date))throw Error('Invalid purchase ID or date.');const airports=airportCodes(p.airports);if(!Array.isArray(p.upgrades)||p.upgrades.length>100)throw Error('Invalid upgrade list (maximum 100).');const upgrades=p.upgrades.map(u=>{if(!validDate(u.date)||u.date<p.date)throw Error('Upgrade date must be on or after the purchase date.');const subset=airportCodes(u.airports);if(subset.some(a=>!airports.includes(a)))throw Error('Upgrade airports must belong to the original purchase.');return {date:u.date,...eventAmount(u,currency),airports:subset};});return {id:p.id,airports,date:p.date,store:text(p.store,'purchase store'),developer:text(p.developer,'developer'),...eventAmount(p,currency),upgrades};}
 export function ledger(raw){if(raw==null)return {currency:'GBP',purchases:[]};if(!currencies.includes(raw.currency)||!Array.isArray(raw.purchases))throw Error('Invalid payware ledger.');const purchases=raw.purchases.map(p=>validatePurchase(p,raw.currency));if(new Set(purchases.map(p=>p.id)).size!==purchases.length)throw Error('Duplicate purchase IDs.');return {currency:raw.currency,purchases};}
-// Split each event equally, assigning residual pennies by sorted airport identifier.
+// Only used to attribute wholly unused spend to table rows, not to calculate rates.
 export function shares(event){const a=airportCodes(event.airports),q=Math.floor(event.price/a.length),r=event.price%a.length;return a.map((airport,i)=>({airport,date:event.date,price:q+Number(i<r)}));}
-export function calculatePayware(data,flights){const l=ledger(data),visits=new Map(),flightCosts=new Map(),airports=new Map();let total=0,allocated=0,unallocated=0;
- for(const f of flights){if(!validDate(f.departure_date))continue;for(const a of new Set([code(f.visit_departure_icao),code(f.visit_arrival_icao)])){if(!a)continue;if(!visits.has(a))visits.set(a,[]);visits.get(a).push(f);}}
- for(const p of l.purchases){for(const e of [p,...p.upgrades]){total+=e.price;for(const s of shares(e)){const eligible=(visits.get(s.airport)||[]).filter(f=>f.departure_date>=s.date),rate=s.price/Math.max(1,eligible.length);let a=airports.get(s.airport);if(!a){a={airport:s.airport,spent:0,costPerFlight:0,allocated:0,unallocated:0,firstDate:s.date,flightIds:new Set(),events:[]};airports.set(s.airport,a);}a.spent+=s.price;a.costPerFlight+=rate;if(s.date<a.firstDate)a.firstDate=s.date;a.events.push({...s,count:eligible.length,rate});if(eligible.length){allocated+=s.price;a.allocated+=s.price;for(const f of eligible){a.flightIds.add(f.id);const c=flightCosts.get(f.id)||{total:0,airports:new Map()};c.total+=rate;c.airports.set(s.airport,(c.airports.get(s.airport)||0)+rate);flightCosts.set(f.id,c);}}else{unallocated+=s.price;a.unallocated+=s.price;}}}}
- return {currency:l.currency,purchases:l.purchases,total,allocated,unallocated,flightCosts,airports:[...airports.values()].map(a=>({...a,flights:a.flightIds.size})).sort((a,b)=>b.costPerFlight-a.costPerFlight||a.airport.localeCompare(b.airport))};}
+// A purchase or upgrade is a single cost pool. Each eligible flight-airport
+// pair uses one share (both ends at the same airport count once). All members
+// of that pool have the same rate, including airports with no visits yet.
+export function calculatePayware(data,flights){
+ const l=ledger(data),visits=new Map(),flightCosts=new Map(),airports=new Map();
+ let total=0,allocated=0,unallocated=0;
+ for(const f of flights){
+  if(!validDate(f.departure_date))continue;
+  for(const a of new Set([code(f.visit_departure_icao),code(f.visit_arrival_icao)])){
+   if(!a)continue;if(!visits.has(a))visits.set(a,new Map());
+   visits.get(a).set(f.id,f);
+  }
+ }
+ for(const p of l.purchases)for(const e of [p,...p.upgrades]){
+  total+=e.price;
+  const members=e.airports.map(airport=>({airport,eligible:[...(visits.get(airport)?.values()||[])].filter(f=>f.departure_date>=e.date)}));
+  const count=members.reduce((n,m)=>n+m.eligible.length,0);
+  const rate=e.price/Math.max(1,count);
+  if(count)allocated+=e.price;else unallocated+=e.price;
+  // Attribute used spend by actual activity. For a wholly unused pool,
+  // distribute unallocated spend once across member rows (not the rates).
+  const unusedShares=count?null:new Map(shares(e).map(s=>[s.airport,s.price]));
+  for(const {airport,eligible} of members){
+   let a=airports.get(airport);
+   if(!a){a={airport,spent:0,costPerFlight:0,allocated:0,unallocated:0,firstDate:e.date,flightIds:new Set(),events:[]};airports.set(airport,a);}
+   const used=eligible.length*rate,unused=unusedShares?.get(airport)||0;
+   a.spent+=used+unused;a.allocated+=used;a.unallocated+=unused;a.costPerFlight+=rate;
+   if(e.date<a.firstDate)a.firstDate=e.date;
+   a.events.push({airport,date:e.date,price:used+unused,poolPrice:e.price,poolCount:count,count:eligible.length,rate});
+   for(const f of eligible){
+    a.flightIds.add(f.id);const c=flightCosts.get(f.id)||{total:0,airports:new Map()};
+    c.total+=rate;c.airports.set(airport,(c.airports.get(airport)||0)+rate);flightCosts.set(f.id,c);
+   }
+  }
+ }
+ return {currency:l.currency,purchases:l.purchases,total,allocated,unallocated,flightCosts,airports:[...airports.values()].map(a=>({...a,flights:a.flightIds.size})).sort((a,b)=>b.costPerFlight-a.costPerFlight||a.airport.localeCompare(b.airport))};
+}
 export function money(minor,currency='GBP'){return new Intl.NumberFormat(undefined,{style:'currency',currency,minimumFractionDigits:2,maximumFractionDigits:2}).format(minor/100);}
 export function replacePurchase(raw,prior,next,currency){const l=ledger(raw);if(l.purchases.length&&currency!==l.currency)throw Error('Ledger currency changed or differs. Refresh cloud.');if(!currencies.includes(currency))throw Error('Choose a ledger currency.');const existing=prior&&l.purchases.find(p=>p.id===prior.id);if(prior&&JSON.stringify(existing)!==JSON.stringify(prior))throw Error('Purchase changed on another device. Refresh cloud and try again.');if(!prior&&next&&l.purchases.some(p=>p.id===next.id))throw Error('Purchase ID already exists.');const purchases=l.purchases.filter(p=>p.id!==prior?.id);if(next)purchases.push(validatePurchase(next,currency));return ledger({currency,purchases});}

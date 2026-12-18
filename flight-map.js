@@ -1,5 +1,5 @@
 // OpenFreeMap vector basemap. Flight data stays in local GeoJSON sources.
-const styles={dark:'https://tiles.openfreemap.org/styles/dark',light:'https://tiles.openfreemap.org/styles/positron'};
+export const basemapStyles={dark:'https://tiles.openfreemap.org/styles/dark',light:'https://tiles.openfreemap.org/styles/positron'};
 const limit=85.051129;
 const valid=(lat,lon)=>Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180;
 const clampLat=lat=>Math.max(-limit,Math.min(limit,lat));
@@ -44,6 +44,16 @@ export function labelKind(layer){
  if(source==='place'&&/(country|state|province|city|capital|continent)/.test(id))return 'major';
  return 'hidden';
 }
+// Shared with the payware map: same decluttered OpenStreetMap-based styling.
+export function declutterBasemap(map){
+ const major=[];
+ for(const layer of map.getStyle().layers||[]){
+  const kind=labelKind(layer);
+  if(kind==='major'){if(layer.layout?.visibility!=='none')major.push(layer.id);}
+  else if(kind==='hidden'||layer.type==='fill-extrusion'||/building|housenumber|aeroway|railway|minor_road|road_minor|road_service|road_path|road_track/.test(layer.id.toLowerCase()))map.setLayoutProperty(layer.id,'visibility','none');
+ }
+ return major;
+}
 let map=null,mode=null,ready=false,latest=mapData([]),latestRows=[],generation=0,timeout=null,labels=true,camera=null,major=[],popup=null,failedMode=null,appliedLabels=null;
 const $=id=>document.getElementById(id);
 function status(s){$('basemapStatus').textContent=s;}
@@ -73,12 +83,12 @@ export function renderFlightMap(rows,classic){
  const g=generation;
  const fallback=reason=>{if(g!==generation)return;failedMode=requested;Promise.resolve(displayClassic(reason,classic)).catch(e=>status(e.message));};
  try{
-  map=new window.maplibregl.Map({container:$('mapVector'),style:styles[requested],center:camera?.center||[0,20],zoom:camera?.zoom??0.8,minZoom:0,maxZoom:16,pitch:0,maxPitch:0,dragRotate:false,touchPitch:false,attributionControl:true});
+  map=new window.maplibregl.Map({container:$('mapVector'),style:basemapStyles[requested],center:camera?.center||[0,20],zoom:camera?.zoom??0.8,minZoom:0,maxZoom:16,pitch:0,maxPitch:0,dragRotate:false,touchPitch:false,attributionControl:true});
   map.addControl(new window.maplibregl.NavigationControl({showCompass:false}),'top-right');map.addControl(new window.maplibregl.ScaleControl({unit:'nautical'}),'bottom-left');
   status('');
   timeout=setTimeout(()=>fallback('Vector basemap timed out · classic fallback. Use Retry map to reconnect.'),15000);
   map.once('load',()=>{if(g!==generation)return;clearTimeout(timeout);try{
-   for(const layer of map.getStyle().layers||[]){const kind=labelKind(layer);if(kind==='major'){if(layer.layout?.visibility!=='none')major.push(layer.id);}else if(kind==='hidden'||layer.type==='fill-extrusion'||/building|housenumber|aeroway|railway|minor_road|road_minor|road_service|road_path|road_track/.test(layer.id.toLowerCase()))map.setLayoutProperty(layer.id,'visibility','none');}
+   major=declutterBasemap(map);
    overlay();ready=true;setLabels();sync();if(!camera)resetCamera();status('');
   }catch(e){fallback('Vector map setup failed · classic fallback. '+e.message);}});
   map.on('error',e=>{if(g!==generation)return;if(ready)status('Some map tiles could not load. Flight overlays remain local; retry or switch map if needed.');else if(!map.isStyleLoaded()&&e.error?.status===404)fallback('Basemap not available · classic fallback.');});

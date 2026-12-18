@@ -1,3 +1,4 @@
+import {renderPaywareMap,paywareMarkerSizes} from './payware-map.js';
 import {renderFlightMap,resetFlightMap,retryFlightMap} from './flight-map.js';
 import {formatBlock} from './block-time.js';
 const $=id=>document.getElementById(id);
@@ -31,19 +32,14 @@ export function landingBar(id,groups){
 // Scattergeo markers are screen-space pixels by default. Rescale their diameters
 // with the geographic projection scale, without resetting the user's viewport.
 const paywareMapStates=new WeakMap();
-export function paywareMarkerSizes(costs,pendingCount,scale=1){
- const zoom=Number.isFinite(scale)&&scale>0?scale:1;
- const max=costs.reduce((m,c)=>Math.max(m,c),1);
- return [costs.map(c=>Math.max(0.5,5*Math.sqrt(Math.max(0,c)/max))*zoom),Array.from({length:pendingCount},()=>1*zoom)];
-}
 function projectionScale(gd){const v=gd._fullLayout?.geo?.projection?.scale;return Number.isFinite(v)&&v>0?v:1;}
 function rescalePayware(gd,state,scale){
  if(paywareMapStates.get(gd)!==state||scale===state.scale)return;
  state.scale=scale;
  return Plotly.restyle(gd,{'marker.size':paywareMarkerSizes(state.costs,state.pendingCount,scale)},[0,1]);
 }
-export async function paywarePlot(points,pending=[]){
- const gd=$('paywareMap'),previous=paywareMapStates.get(gd),scale=projectionScale(gd);
+async function classicPaywarePlot(points,pending=[]){
+ const gd=$('paywareMapClassic'),previous=paywareMapStates.get(gd),scale=projectionScale(gd);
  const state={costs:points.map(p=>p.costPerFlight),pendingCount:pending.length,scale,handler:previous?.handler};
  paywareMapStates.set(gd,state);
  const [completedSizes,pendingSizes]=paywareMarkerSizes(state.costs,state.pendingCount,scale);
@@ -55,3 +51,5 @@ export async function paywarePlot(points,pending=[]){
  }
  return rescalePayware(gd,state,projectionScale(gd));
 }
+
+export function paywarePlot(points,pending=[]){return renderPaywareMap(points,pending,classicPaywarePlot);}
