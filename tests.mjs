@@ -142,7 +142,7 @@ if(process.argv[3]){const oldReport=parseReport(fs.readFileSync(process.argv[3],
 console.log('PASS: 12,542 static identifiers, coordinate validation, relative fetch, HTTP failure, imported-coordinate precedence, valid route preservation, actual diversion destination, unmapped recovery, unknown identifier handling and 82 historical route repairs (when old report supplied).');
 
 // Vector map geometry and state-machine checks (MapLibre API test double).
-const {splitRoute,mapData,labelKind,renderFlightMap,retryFlightMap,resetFlightMap}=await import('./flight-map.js');
+const {splitRoute,mapData,labelKind,renderFlightMap,retryFlightMap,resetFlightMap,replayWindow,replayBounds}=await import('./flight-map.js');
 assert.deepEqual(splitRoute([10,20],[170,-170]),[[[170,10],[180,15]],[[-180,15],[-170,20]]]);
 assert.deepEqual(splitRoute([10,20],[-170,170]),[[[-170,10],[-180,15]],[[180,15],[170,20]]]);
 assert.deepEqual(splitRoute([0,1,NaN,3,4],[1,2,3,4,5]),[[[1,0],[2,1]],[[4,3],[5,4]]]);
@@ -154,6 +154,19 @@ assert.equal(mapResult.routes.features.length,1260);assert.equal(mapResult.recen
 assert.equal(mapResult.airports.features.reduce((s,f)=>s+f.properties.visits,0),2520);
 assert.equal(mapData([]).airports.features.length,0);
 for(const f of mapResult.routes.features)for(const line of f.geometry.coordinates)for(let i=1;i<line.length;i++)assert.ok(Math.abs(line[i][0]-line[i-1][0])<=180);
+// Camera framing uses whole flights, includes the most recent mapped leg,
+// does not mutate flight data, and handles international date-line crossings.
+const frameFlights=Array.from({length:20},(_,i)=>({id:i,mappable:true,route_lats:[10,11],route_lons:[i,i+1]}));
+assert.deepEqual(replayWindow(frameFlights,10,5).map(f=>f.id),[7,8,9,10,11,12,13,14]);
+assert.deepEqual(replayWindow(frameFlights,10,10,0.2,0.3).map(f=>f.id),[8,9,10,11,12]);
+assert.deepEqual(replayWindow(frameFlights,0,5,0.5,1).map(f=>f.id),[0,1,2,3,4]);
+assert.deepEqual(replayWindow(frameFlights,20,5,0,1).map(f=>f.id),[19]);
+assert.deepEqual(replayWindow(frameFlights,0,5,0,0),[]);
+assert.equal(replayBounds([{mappable:false}]),null);
+assert.deepEqual(replayBounds([{mappable:true,route_lats:[10,20,30],route_lons:[170,179,-170]}],180),[[170,10],[190,30]]);
+assert.deepEqual(replayBounds([{mappable:true,route_lats:[10,30],route_lons:[170,-170]}],-180),[[-190,10],[-170,30]]);
+const singleBounds=replayBounds([{mappable:true,route_lats:[80,80],route_lons:[15,15]}]);assert.ok(singleBounds[0][0]<15&&singleBounds[1][0]>15&&singleBounds[0][1]<80&&singleBounds[1][1]>80);
+assert.deepEqual(mapData([frameFlights[0],{mappable:false}]).recent.features,mapData([frameFlights[0]]).recent.features);
 const nodes=Object.fromEntries(['mapVector','mapClassic','basemapStatus','basemap','majorLabels','vectorMapKey'].map(id=>[id,{}]));nodes.basemap.value='dark';nodes.majorLabels.checked=true;
 globalThis.document={getElementById:id=>nodes[id]};
 let instance,classicCalls=0;const classic=async rows=>{classicCalls++;assert.ok(Array.isArray(rows));};
@@ -162,7 +175,7 @@ class FakeMap{
  addControl(){} once(event,cb){this.events[event]=cb;} on(event,...rest){this.events[event+':'+(rest.length>1?rest[0]:'')]=rest.at(-1);}
  getStyle(){return {layers:[{id:'place_city',type:'symbol','source-layer':'place'},{id:'poi',type:'symbol','source-layer':'poi'},{id:'building',type:'fill'}]};}
  setLayoutProperty(id,key,value){this.visibility[id]=value;} addSource(id,s){this.sources[id]={data:s.data,setData(data){this.data=data;}};} getSource(id){return this.sources[id];} addLayer(l){this.layers.push(l);}
- getCenter(){return {lng:12,lat:45};}getZoom(){return 4;}resize(){}fitBounds(){this.fitted=true;}remove(){this.removed=true;}isStyleLoaded(){return true;}
+ getCenter(){return {lng:12,lat:45};}getZoom(){return 4;}resize(){}fitBounds(bounds,options){this.fitted=true;this.fits??=[];this.fits.push({bounds,options});}stop(){this.stopped=true;}remove(){this.removed=true;}isStyleLoaded(){return true;}
 }
 class FakePopup{remove(){} }
 globalThis.window={maplibregl:{Map:FakeMap,NavigationControl:class{},ScaleControl:class{},Popup:FakePopup}};
@@ -171,10 +184,17 @@ await renderFlightMap(chronological.slice(0,2),classic);assert.equal(instance,fi
 assert.equal(firstMap.sources['logbook-routes'].data.features.length,2);assert.equal(firstMap.visibility.poi,'none');assert.equal(firstMap.visibility.building,'none');assert.equal(firstMap.visibility.place_city,'visible');
 nodes.majorLabels.checked=false;await renderFlightMap(chronological.slice(0,3),classic);assert.equal(firstMap.visibility.place_city,'none');assert.equal(firstMap.sources['logbook-routes'].data.features.length,3);
 nodes.basemap.value='light';await renderFlightMap(chronological,classic);assert.equal(firstMap.removed,true);assert.deepEqual(instance.options.center,[12,45]);assert.equal(instance.options.zoom,4);instance.events.load();assert.equal(instance.sources['logbook-routes'].data.features.length,1260);
+const tracked={rows:frameFlights,position:10,speed:5,back:0.5,ahead:1};
+await renderFlightMap(frameFlights.slice(0,10),classic,tracked);
+assert.equal(instance.sources['logbook-routes'].data.features.length,10);assert.deepEqual(instance.fits.at(-1).bounds,[[7,10],[15,11]]);
+assert.equal(instance.fits.at(-1).options.maxZoom,8);assert.equal(instance.layers.find(l=>l.id==='logbook-recent').paint['line-width'],5);
+const fits=instance.fits.length;await renderFlightMap(frameFlights.slice(0,10),classic,tracked);assert.equal(instance.fits.length,fits);
+await renderFlightMap(frameFlights.slice(0,11),classic,{...tracked,position:11});assert.deepEqual(instance.fits.at(-1).bounds,[[8,10],[16,11]]);
+await renderFlightMap(frameFlights.slice(0,11),classic);assert.ok(instance.stopped);assert.equal(instance.fits.length,fits+1);
 resetFlightMap();assert.ok(instance.fitted);nodes.basemap.value='classic';await renderFlightMap(chronological,classic);assert.equal(classicCalls,1);assert.equal(nodes.mapClassic.hidden,false);
 retryFlightMap();nodes.basemap.value='dark';delete window.maplibregl;await renderFlightMap(chronological,classic);assert.equal(classicCalls,2);assert.match(nodes.basemapStatus.textContent,/fallback/);
 retryFlightMap();delete globalThis.window;delete globalThis.document;
-console.log('PASS: vector map 1,260 routes and 2,520 mapped endpoints, date-line splitting both directions, polar bounds, label suppression, animation updates, style switching, camera retention, reset and classic fallback (mocked MapLibre API).');
+console.log('PASS: vector map 1,260 routes and 2,520 mapped endpoints, date-line splitting both directions, polar bounds, label suppression, animation updates, style switching, camera retention, reset, classic fallback, latest-leg highlight and speed-dependent replay camera framing (mocked MapLibre API).');
 
 // Pagination boundaries and sliding numbered windows.
 const {pageState,pageButtons}=await import('./pagination.js');

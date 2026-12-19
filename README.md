@@ -1,12 +1,22 @@
-# Flight Sim Logbook v1.20
+# Flight Sim Logbook v1.21
 
-## Upgrade from v1.19
+## Upgrade from v1.20
 
 1. Export a JSON backup from your current website.
-2. Extract the v1.20 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
-3. Commit, let GitHub Pages redeploy and hard refresh (Ctrl+F5). Sign in and open Payware Airports.
+2. Extract the v1.21 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
+3. Commit, let GitHub Pages redeploy and hard refresh (Ctrl+F5). Sign in and open Aircraft analytics.
 
 No database migration, rules changes, new Firestore collection, reimport, or file deletions are needed. All existing data is retained. Payware purchases are saved under `meta.payware` in the existing owner-only metadata document, included in JSON backup exports and protected by transactional stale-record checks. Adding, editing or deleting a purchase normally costs one document read and at most one write. Calculations use the complete locally loaded logbook; no separate costs are stored on flight records. No extra Firestore operations are needed for maps, filters, recalculations or toggling costs.
+
+## v1.21 — Latest flight highlight and replay auto zoom
+
+- The most recent mapped flight is drawn on top of older routes with a wide, high-contrast outline: yellow on the dark and classic maps, deep orange on the light map. If the newest entry lacks mapped geometry, the last available mapped leg stays highlighted.
+- In Aircraft analytics, enable **Auto zoom during replay** to frame the recent and upcoming great-circle routes automatically. **Look back (s)** defaults to 0.5 seconds and **Look ahead (s)** defaults to 1 second. Both can be edited from 0 to 30 seconds in 0.1-second increments; values are remembered locally in the browser. Tracking is disabled by default on a fresh load.
+- The window is based on the selected replay speed (not a real flight's duration). At 5 flights/s the defaults include up to 3 completed flights and 5 upcoming flights, rounded up to whole flights. The latest flown leg is included even at zero look-back. Upcoming routes affect the camera only; they do not appear until flown. The camera uses sampled route coordinates, handles date-line crossings, and eases toward the bounds with padding and a maximum zoom of 8 to avoid extreme zoom for same-airport flights.
+- Tracking works with dark/light vector maps during playback, restart and timeline scrubbing. Pause preserves the current frame; disabling tracking allows manual navigation, and Reset view turns tracking off. Show all returns to the overview if tracking is active. The classic fallback keeps the improved highlight but does not auto zoom.
+- No flight records, purchase data, Firestore configuration or rules changes are required. Payware airport map and existing cost calculations are unchanged.
+
+Validation: the automated suites include speed-dependent window boundaries, zero look-back, the start/end of replay, the date line, short/same-airport legs, tracking on/off, unchanged bounds, upcoming-route exclusion and recent leg appearance using mocked MapLibre. All legacy and payware tests also pass. Live browser/map and Firebase verification are not included.
 
 ## v1.20 — Shared bundle costs, decluttered payware map and logo
 

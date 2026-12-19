@@ -17,7 +17,7 @@ button.danger{color:#fca5a5;border-color:#74434b}button.danger:hover:not(:disabl
 #mapVector .maplibregl-ctrl-attrib{color:#222;background:#fffd;font-size:11px}
 #mapVector .maplibregl-ctrl-attrib a{color:#222}
 .map-options{margin:10px 0;align-items:end}.map-check{display:flex;align-items:center;gap:6px;padding:10px 0}.map-check input{accent-color:var(--accent)}
-.map-key{display:flex;flex-wrap:wrap;gap:16px;margin-top:10px}.map-key span::before{content:'';display:inline-block;width:17px;height:3px;background:#70b6ff;vertical-align:middle;margin-right:6px}.map-key span:nth-child(2)::before{background:#a5ecff}.map-key span:nth-child(3)::before{width:8px;height:8px;border-radius:50%;background:#ffc16e}
+.map-key{display:flex;flex-wrap:wrap;gap:16px;margin-top:10px}.map-key span::before{content:'';display:inline-block;width:17px;height:3px;background:#70b6ff;vertical-align:middle;margin-right:6px}.map-key span:nth-child(2)::before{background:#fff36b;height:5px;box-shadow:0 0 0 2px #111827}.map-key span:nth-child(3)::before{width:8px;height:8px;border-radius:50%;background:#ffc16e}
 @media(max-width:600px){#map{height:440px}}
 
 /* v1.10: two synchronized pagers and direct page selection. */
@@ -41,3 +41,7 @@ button.danger{color:#fca5a5;border-color:#74434b}button.danger:hover:not(:disabl
 
 /* v1.20: separate vector map and classic fallback share the payware panel. */
 .payware-map{position:relative;background:#121c29}#paywareMapVector,#paywareMapClassic{position:absolute;inset:0;width:100%;height:100%}#paywareMapVector .maplibregl-popup-content{color:#152235;background:#f0f5fa;font-size:12px;padding:10px 13px;line-height:1.45}#paywareMapVector .maplibregl-ctrl-attrib{color:#222;background:#fffd;font-size:11px}#paywareMapVector .maplibregl-ctrl-attrib a{color:#222}#paywareBasemapStatus:empty{display:none}
+
+#zoomBack,#zoomAhead{width:86px}
+
+.map-key.light span:nth-child(2)::before{background:#b54708;box-shadow:0 0 0 2px #fff}
