@@ -22,27 +22,43 @@ export function splitRoute(lats=[],lons=[]){
  }
  flush();return result;
 }
-export function mapData(rows){
- const routes=[],points=new Map();let recent=[];
- for(const f of rows){
+// One feature per unordered airport pair: the count includes all flights
+// connecting that pair, whilst the first mapped geometry represents the route.
+export const routeThickness=n=>1+Math.log2(Math.max(1,n));
+export function routeKey(f,index=0){
+ const a=String(f.visit_departure_icao||'').trim().toUpperCase(),b=String(f.visit_arrival_icao||'').trim().toUpperCase();
+ return a&&b?JSON.stringify([a,b].sort()):JSON.stringify(['unresolved',f.id??index]);
+}
+const geometryCache=new WeakMap();
+function routeGeometry(f){let result=geometryCache.get(f);if(!result){result=splitRoute(f.route_lats,f.route_lons);geometryCache.set(f,result);}return result;}
+export function mapData(rows,highlight=true){
+ const groups=new Map(),points=new Map();let recent=[];
+ for(const [index,f] of rows.entries()){
+  const key=routeKey(f,index),group=groups.get(key)||{count:0,ids:[],lines:null};
+  group.count++;if(f.id!=null)group.ids.push(String(f.id));groups.set(key,group);
   if(!f.mappable)continue;
-  const lines=splitRoute(f.route_lats,f.route_lons);
-  if(lines.length){const route=feature('MultiLineString',lines);routes.push(route);recent=[route];}
+  const lines=routeGeometry(f);
+  if(lines.length){group.lines??=lines;if(highlight)recent=[feature('MultiLineString',lines,{flightIds:JSON.stringify(f.id==null?[]:[String(f.id)])})];}
   for(const [code,name,lat,lon] of [[f.visit_departure_icao,f.origin_name,f.origin_lat,f.origin_lon],[f.visit_arrival_icao,f.destination_name,f.destination_lat,f.destination_lon]]){
    if(!valid(lat,lon))continue;
    const key=JSON.stringify([code||'',lat,lon]),p=points.get(key)||{code:code||'Unknown',name:name||'',visits:0,lat,lon};
    p.visits++;points.set(key,p);
   }
  }
+ const routes=[...groups.values()].filter(g=>g.lines).map(g=>feature('MultiLineString',g.lines,{count:g.count,thickness:routeThickness(g.count),flightIds:JSON.stringify(g.ids)}));
  return {routes:fc(routes),recent:fc(recent),airports:fc([...points.values()].map(p=>feature('Point',[p.lon,clampLat(p.lat)],{code:p.code,name:p.name,visits:p.visits})))};
+}
+// MapLibre properties are serialized strings so feature queries survive workers.
+export function clickedFlightIds(features){
+ const ids=new Set();for(const f of features||[]){try{for(const id of JSON.parse(f.properties?.flightIds||'[]'))ids.add(String(id));}catch{}}return [...ids];
 }
 // Playback seconds are converted to whole flights at the selected replay speed.
 // Include the most recent flown leg even when look-back is zero.
-export function replayWindow(rows,position,speed,backSeconds=0.5,aheadSeconds=1){
+export function replayWindow(rows,position,speed,backSeconds=0,aheadSeconds=1){
  const cursor=Math.max(0,Math.min(rows.length,Math.floor(Number(position)||0)));
  const fps=Math.max(1,Number(speed)||5);
  const seconds=(v,fallback)=>Number.isFinite(Number(v))&&v!==''?Math.max(0,Math.min(30,Number(v))):fallback;
- const back=Math.max(1,Math.ceil(fps*seconds(backSeconds,0.5))),ahead=Math.ceil(fps*seconds(aheadSeconds,1));
+ const back=Math.max(1,Math.ceil(fps*seconds(backSeconds,0))),ahead=Math.ceil(fps*seconds(aheadSeconds,1));
  return rows.slice(Math.max(0,cursor-back),Math.min(rows.length,cursor+ahead));
 }
 // Find the shortest longitude arc covering the complete sampled routes.
@@ -65,6 +81,17 @@ export function replayBounds(rows,nearLongitude=0){
  if(north-south<0.04){const c=(north+south)/2;south=Math.max(-limit,c-0.02);north=Math.min(limit,c+0.02);}
  return [[west,south],[east,north]];
 }
+// Compare against the last commanded camera, not its intermediate animated
+// position. Longitude wraps; latitude differences are in Web Mercator units.
+const mercatorY=lat=>(1-Math.log(Math.tan(Math.PI/4+clampLat(lat)*Math.PI/360))/Math.PI)/2;
+export function cameraOutsideTolerance(previous,target,size,zoomTolerance=.35,panPercent=12){
+ if(!previous)return true;
+ const zoomDelta=Math.abs(target.zoom-previous.zoom);
+ const dLon=((target.center.lng-previous.center.lng+540)%360+360)%360-180;
+ const world=512*2**previous.zoom;
+ const dx=Math.abs(dLon/360)*world,dy=Math.abs(mercatorY(target.center.lat)-mercatorY(previous.center.lat))*world;
+ return zoomDelta>zoomTolerance||dx>size.width*panPercent/100||dy>size.height*panPercent/100;
+}
 // Keep major geography and suppress street/POI/transit/building labels. Use
 // source-layer as well as layer ID to tolerate upstream style naming changes.
 export function labelKind(layer){
@@ -83,39 +110,53 @@ export function declutterBasemap(map){
  }
  return major;
 }
-let map=null,mode=null,ready=false,latest=mapData([]),latestRows=[],generation=0,timeout=null,labels=true,camera=null,major=[],popup=null,failedMode=null,appliedLabels=null,tracking=null,followKey=null;
-const $=id=>document.getElementById(id);
+export function createFlightMapController(ids={},detail=false){
+let map=null,mode=null,ready=false,latest=mapData([]),latestRows=[],generation=0,timeout=null,labels=true,camera=null,major=[],popup=null,failedMode=null,appliedLabels=null,tracking=null,followKey=null,commandedCamera=null,clickFlight=null,highlight=true,lastInput=null;
+const $=id=>document.getElementById(ids[id]||id);
 function status(s){$('basemapStatus').textContent=s;}
-function resetCamera(){followKey=null;if(map&&ready){map.fitBounds([[-179,-65],[179,80]],{padding:24,duration:0});}}
-function destroy(){generation++;clearTimeout(timeout);if(popup){popup.remove();popup=null;}if(map){map.remove();map=null;}ready=false;major=[];appliedLabels=null;followKey=null;}
+function resetCamera(){followKey=null;commandedCamera=null;if(map&&ready){const bounds=detail?replayBounds(latestRows,map.getCenter().lng):null;map.fitBounds(bounds||[[-179,-65],[179,80]],{padding:24,maxZoom:detail?8:16,duration:0});}}
+function destroy(){generation++;clearTimeout(timeout);if(popup){popup.remove();popup=null;}if(map){map.remove();map=null;}ready=false;major=[];appliedLabels=null;followKey=null;commandedCamera=null;}
 function cameraState(){if(map&&ready){const c=map.getCenter();camera={center:[c.lng,c.lat],zoom:map.getZoom()};}}
-function displayClassic(reason,classic){destroy();mode='classic';$('mapVector').hidden=true;$('mapClassic').hidden=false;$('majorLabels').disabled=true;$('vectorMapKey').hidden=true;status(reason||'');return classic(latestRows,tracking);}
+function displayClassic(reason,classic){destroy();mode='classic';$('mapVector').hidden=true;$('mapClassic').hidden=false;$('majorLabels').disabled=true;$('vectorMapKey').hidden=true;status(reason||'');return classic(latestRows,tracking,{highlight,onFlight:clickFlight,data:latest});}
 function sync(){if(!ready||!map)return;for(const [id,data] of Object.entries(latest)){const source=map.getSource('logbook-'+id);if(source)source.setData(data);}}
 function followReplay(){
- if(!ready||!map||!tracking){if(followKey!==null)map?.stop?.();followKey=null;return;}
+ if(!ready||!map||!tracking){if(followKey!==null)map?.stop?.();followKey=null;commandedCamera=null;return;}
  const frame=replayWindow(tracking.rows,tracking.position,tracking.speed,tracking.back,tracking.ahead);
  const bounds=replayBounds(frame,map.getCenter().lng);if(!bounds)return;
- const key=JSON.stringify(bounds);if(key===followKey)return;followKey=key;
- // Short eased transitions keep pace with the 150 ms replay timer.
- map.fitBounds(bounds,{padding:48,maxZoom:8,duration:140,essential:true});
+ const size=map.getContainer?.()||{clientWidth:800,clientHeight:500};
+ const dims={width:size.clientWidth||800,height:size.clientHeight||500};
+ const padding=Math.max(24,Math.round(Math.min(dims.width,dims.height)*.15));
+ const target=map.cameraForBounds?.(bounds,{padding,maxZoom:8});
+ // Legacy test doubles / unsupported methods use the original fit path.
+ if(!target){const key=JSON.stringify(bounds);if(key!==followKey){followKey=key;map.fitBounds(bounds,{padding,maxZoom:8,duration:330});}return;}
+ const center=target.center;const next={center:{lng:center.lng??center[0],lat:center.lat??center[1]},zoom:target.zoom};
+ const tolerance=(value,fallback,max)=>value!==''&&value!=null&&Number.isFinite(Number(value))?Math.max(0,Math.min(max,Number(value))):fallback;
+ const reference=commandedCamera||{center:map.getCenter(),zoom:map.getZoom()};
+ if(!cameraOutsideTolerance(reference,next,dims,tolerance(tracking.zoomTolerance,.35,3),tolerance(tracking.panTolerance,12,50)))return;
+ commandedCamera=next;followKey=JSON.stringify(bounds);
+ map.easeTo({center:[next.center.lng,next.center.lat],zoom:next.zoom,duration:330,easing:t=>t*(2-t)});
 }
 function setLabels(){if(map&&ready&&appliedLabels!==labels){for(const id of major)map.setLayoutProperty(id,'visibility',labels?'visible':'none');appliedLabels=labels;}}
 function overlay(){
  const dark=mode==='dark';
  for(const [id,data] of Object.entries(latest))map.addSource('logbook-'+id,{type:'geojson',data});
- map.addLayer({id:'logbook-routes',type:'line',source:'logbook-routes',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':dark?'#70b6ff':'#2367b4','line-width':['interpolate',['linear'],['zoom'],0,0.8,6,1.5,12,2.5],'line-opacity':dark?0.55:0.48}});
+ map.addLayer({id:'logbook-routes',type:'line',source:'logbook-routes',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':dark?'#70b6ff':'#2367b4','line-width':['interpolate',['linear'],['zoom'],0,['*',0.8,['get','thickness']],6,['*',1.5,['get','thickness']],12,['*',2.5,['get','thickness']]],'line-opacity':dark?0.55:0.48}});
  map.addLayer({id:'logbook-recent-halo',type:'line',source:'logbook-recent',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':dark?'#111827':'#ffffff','line-width':9,'line-opacity':0.95}});
  map.addLayer({id:'logbook-recent',type:'line',source:'logbook-recent',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':dark?'#fff36b':'#b54708','line-width':5,'line-opacity':1}});
  map.addLayer({id:'logbook-airports',type:'circle',source:'logbook-airports',paint:{'circle-color':dark?'#ffc16e':'#ac5209','circle-radius':['interpolate',['linear'],['get','visits'],1,2.6,10,4.5,50,7,150,9],'circle-stroke-width':0.8,'circle-stroke-color':dark?'#17202e':'#fff','circle-opacity':0.95}});
+ map.addLayer({id:'logbook-route-hit',type:'line',source:'logbook-routes',paint:{'line-width':['max',10,['*',3,['get','thickness']]],'line-opacity':0}});
+ map.on('mouseenter','logbook-route-hit',()=>{map.getCanvas().style.cursor='pointer';});
+ map.on('mouseleave','logbook-route-hit',()=>{map.getCanvas().style.cursor='';});
+ map.on('click',e=>{if(!clickFlight||!map.queryRenderedFeatures)return;const layers=['logbook-route-hit','logbook-recent'];const ids=clickedFlightIds(map.queryRenderedFeatures(e.point,{layers}));if(ids.length)clickFlight(ids);});
  popup=new window.maplibregl.Popup({closeButton:false,closeOnClick:false,offset:9});
  const show=e=>{const f=e.features?.[0];if(!f)return;const c=f.geometry.coordinates.slice();while(Math.abs(e.lngLat.lng-c[0])>180)c[0]+=e.lngLat.lng>c[0]?360:-360;const node=document.createElement('div');const title=document.createElement('strong');title.textContent=f.properties.code;node.append(title,document.createElement('br'),document.createTextNode(f.properties.name||''),document.createElement('br'),document.createTextNode(`${f.properties.visits} mapped endpoints`));popup.setLngLat(c).setDOMContent(node).addTo(map);};
  map.on('mouseenter','logbook-airports',()=>{map.getCanvas().style.cursor='pointer';});map.on('mousemove','logbook-airports',show);map.on('click','logbook-airports',show);map.on('mouseleave','logbook-airports',()=>{map.getCanvas().style.cursor='';popup.remove();});
 }
-export function renderFlightMap(rows,classic,replay=null){
- tracking=replay;latestRows=rows;latest=mapData(rows);labels=$('majorLabels').checked;
+function render(rows,classic,replay=null,options={}){
+ tracking=detail?null:replay;clickFlight=options.onFlight||null;highlight=!detail&&options.highlight!==false;const identity=options.dataset;const changed=!identity||!lastInput||lastInput.identity!==identity||lastInput.length!==rows.length||lastInput.highlight!==highlight;latestRows=rows;if(changed){latest=mapData(rows,highlight);lastInput={identity,length:rows.length,highlight};}labels=$('majorLabels').checked;
  const requested=$('basemap').value;
- if(requested==='classic'||failedMode===requested){if(mode!=='classic')return displayClassic(requested==='classic'?'':'Vector map unavailable · classic fallback. Select another style or retry.',classic);return classic(rows,tracking);}
- if(mode===requested&&map){if(ready){map.resize();setLabels();sync();followReplay();}return Promise.resolve();}
+ if(requested==='classic'||failedMode===requested){if(mode!=='classic')return displayClassic(requested==='classic'?'':'Vector map unavailable · classic fallback. Select another style or retry.',classic);return classic(rows,tracking,{highlight,onFlight:clickFlight,data:latest});}
+ if(mode===requested&&map){if(ready){map.resize();setLabels();if(changed)sync();followReplay();}return Promise.resolve();}
  cameraState();destroy();mode=requested;$('vectorMapKey').classList?.toggle('light',requested==='light');$('mapVector').hidden=false;$('mapClassic').hidden=true;$('majorLabels').disabled=false;$('vectorMapKey').hidden=false;
  if(!window.maplibregl){failedMode=requested;return displayClassic('MapLibre unavailable · classic fallback. Use Retry map to reconnect.',classic);}
  const g=generation;
@@ -123,6 +164,7 @@ export function renderFlightMap(rows,classic,replay=null){
  try{
   map=new window.maplibregl.Map({container:$('mapVector'),style:basemapStyles[requested],center:camera?.center||[0,20],zoom:camera?.zoom??0.8,minZoom:0,maxZoom:16,pitch:0,maxPitch:0,dragRotate:false,touchPitch:false,attributionControl:true});
   map.addControl(new window.maplibregl.NavigationControl({showCompass:false}),'top-right');map.addControl(new window.maplibregl.ScaleControl({unit:'nautical'}),'bottom-left');
+  map.on('movestart',e=>{if(e.originalEvent){commandedCamera=null;followKey=null;}});
   status('');
   timeout=setTimeout(()=>fallback('Vector basemap timed out · classic fallback. Use Retry map to reconnect.'),15000);
   map.once('load',()=>{if(g!==generation)return;clearTimeout(timeout);try{
@@ -133,5 +175,10 @@ export function renderFlightMap(rows,classic,replay=null){
  }catch(e){fallback('Vector map unavailable · classic fallback. '+e.message);}
  return Promise.resolve();
 }
-export function retryFlightMap(){failedMode=null;cameraState();destroy();mode=null;}
-export function resetFlightMap(){camera=null;tracking=null;followKey=null;if(mode==='classic'){if(window.Plotly&&$('mapClassic').data)window.Plotly.relayout($('mapClassic'),{'geo.projection.scale':1,'geo.center.lat':0,'geo.center.lon':0,'geo.projection.rotation.lon':0,'geo.projection.rotation.lat':0});}else resetCamera();}
+function retry(){failedMode=null;cameraState();destroy();mode=null;}
+function reset(){camera=null;tracking=null;followKey=null;if(mode==='classic'){if(window.Plotly&&$('mapClassic').data)window.Plotly.relayout($('mapClassic'),{'geo.projection.scale':1,'geo.center.lat':0,'geo.center.lon':0,'geo.projection.rotation.lon':0,'geo.projection.rotation.lat':0});}else resetCamera();}
+
+return {render,retry,reset,dispose(){destroy();camera=null;mode=null;failedMode=null;lastInput=null;latestRows=[];latest=mapData([]);tracking=null;clickFlight=null;}};
+}
+const mainMap=createFlightMapController();
+export const renderFlightMap=mainMap.render, retryFlightMap=mainMap.retry, resetFlightMap=mainMap.reset;

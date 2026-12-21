@@ -1,12 +1,24 @@
-# Flight Sim Logbook v1.21
+# Flight Sim Logbook v1.22
 
-## Upgrade from v1.20
+## Upgrade from v1.21
 
 1. Export a JSON backup from your current website.
-2. Extract the v1.21 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
-3. Commit, let GitHub Pages redeploy and hard refresh (Ctrl+F5). Sign in and open Aircraft analytics.
+2. Extract the v1.22 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
+3. Commit, let GitHub Pages redeploy and hard refresh (Ctrl+F5). Sign in and open Aircraft Analytics.
 
 No database migration, rules changes, new Firestore collection, reimport, or file deletions are needed. All existing data is retained. Payware purchases are saved under `meta.payware` in the existing owner-only metadata document, included in JSON backup exports and protected by transactional stale-record checks. Adding, editing or deleting a purchase normally costs one document read and at most one write. Calculations use the complete locally loaded logbook; no separate costs are stored on flight records. No extra Firestore operations are needed for maps, filters, recalculations or toggling costs.
+
+## v1.22 — Smoother replay, route frequency and drill-downs
+
+- The latest flight highlight is independently toggleable and remembered in the browser (on by default). The default look-back is now zero seconds; the previous 0.5-second default is migrated to zero, while previously customized non-default settings are retained. Look-ahead remains one second. The latest flown leg is still included in camera framing when look-back is zero.
+- All flights connecting the same unordered pair of airports share one route feature. Its width is the original single-flight width at the current zoom multiplied by `1 + log2(n)`, where n is the number of flights in either direction included in the current view. A route with 1/2/4/8 flights is 1/2/3/4 times the original width. The first mapped geometry represents that connection; unmapped entries with matching known endpoints still contribute to the count and selection. Entries missing an endpoint are not grouped together. The classic map also uses the multiplier.
+- Replay auto zoom has adjustable deadbands: zoom tolerance defaults to 0.35 MapLibre zoom levels, pan tolerance to 12% of viewport width/height. The camera moves when either target exceeds its tolerance relative to the last commanded camera (or the current manual camera), using smoothly eased 330 ms transitions. Longitude wrap is handled. This is intended to reduce repetitive zoom/pan corrections; it does not guarantee every route sample is visible within the deadband. Settings are local. Automatic camera tracking remains vector-only.
+- The map replay uses animation-frame timing and updates independently of the Plotly pie/cumulative charts. Map refresh is limited to about 30 frames/s; the charts update at most about 4–5 times/s during replay and are brought to the final position on pause/end. Route geometry is cached and duplicate paths consolidated, reducing redraw work. All flight counts and chart totals are preserved. Actual visual frame rate depends on hardware, map tiles and chart size.
+- Click a route to open its logbook editor; if multiple flights share the connection or intersect within the hit area, choose an entry from the matching list. Only flights already displayed in the replay are selectable. The classic map supports selection through Plotly's sampled line points.
+- Airport Analytics has a Details button on each airport row. It displays an independent static flight map, the corresponding logbook entries, and visit counts by aircraft ICAO type, family, and aircraft entry. Aircraft Entry has a Details button for each profile, showing its own static map, linked flights and visits by airport. Both maps use the same dark/light decluttered basemaps, classic fallback, logarithmic route thickness, airport markers, manual zoom and route selection, but have no replay or latest-leg highlight. Visit totals use the existing convention: one per departure and actual arrival; same-airport flights count twice. No extra Firestore queries or writes are required.
+- Tab names are now Aircraft Analytics, Airport Analytics and Landing Analytics.
+
+Validation: Node regression suites pass on the original 1,260-flight data and cover direction-independent route counts, click ID selection, classic route widths, highlight toggle, automatic camera tolerances, detail map isolation and visit accounting. Live browser rendering, frame-rate measurement and Firestore were not tested in this environment.
 
 ## v1.21 — Latest flight highlight and replay auto zoom
 

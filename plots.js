@@ -1,13 +1,30 @@
 import {renderPaywareMap,paywareMarkerSizes} from './payware-map.js';
-import {renderFlightMap,resetFlightMap,retryFlightMap} from './flight-map.js';
+import {renderFlightMap,resetFlightMap,retryFlightMap,mapData,clickedFlightIds,createFlightMapController} from './flight-map.js';
 import {formatBlock} from './block-time.js';
 const $=id=>document.getElementById(id);
 const plotConfig={responsive:true,displaylogo:false}, base={paper_bgcolor:"#121c29",plot_bgcolor:"#121c29",font:{color:"#e5edf6",size:11},margin:{l:8,r:8,t:6,b:8},uirevision:"logbook"};
 function color(s){let n=0;for(const c of s)n=(n*31+c.charCodeAt(0))>>>0;return `hsl(${n%360},65%,55%)`;}
 function pie(id,map,airport=false){const entries=[...map].map(([k,v])=>[k,airport?v:v.block/3600]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);return Plotly.react($(id),[{type:'pie',labels:entries.map(x=>x[0]),values:entries.map(x=>x[1]),customdata:airport?undefined:entries.map(x=>formatBlock(x[1]*3600)),marker:{colors:entries.map(x=>color(x[0]))},hole:.36,sort:false,textinfo:'label+percent',textposition:'inside',hovertemplate:airport?'%{label}<br>%{value:.0f} visits<br>%{percent}<extra></extra>':'%{label}<br>%{customdata} block time<br>%{percent}<extra></extra>'}],{...base,showlegend:false,uniformtext:{minsize:10,mode:'hide'},annotations:entries.length?[]:[{text:'No data',showarrow:false,x:.5,y:.5}]},plotConfig);}
-export function classicMap(rows,tracking=null){const lat=[],lon=[],text=[],points=new Map();const last=[...rows].reverse().find(f=>f.mappable&&f.route_lats?.length>=2);for(const f of rows){if(!f.mappable)continue;for(let i=0;i<f.route_lats.length;i++){lat.push(f.route_lats[i]);lon.push(f.route_lons[i]);}lat.push(null);lon.push(null);for(const [code,name,x,y] of [[f.visit_departure_icao,f.origin_name,f.origin_lat,f.origin_lon],[f.visit_arrival_icao,f.destination_name,f.destination_lat,f.destination_lon]]){if(x==null||y==null)continue;const key=JSON.stringify([code,x,y]);const p=points.get(key)||{code,name,x,y,n:0};p.n++;points.set(key,p);}}const a=[...points.values()];return Plotly.react($('mapClassic'),[{type:'scattergeo',mode:'lines',lat,lon,line:{width:1,color:'#60a5fa'},opacity:.55,hoverinfo:'skip',name:'Flights'},{type:'scattergeo',mode:'lines',lat:last?.route_lats||[],lon:last?.route_lons||[],line:{width:9,color:'#111827'},hoverinfo:'skip',showlegend:false},{type:'scattergeo',mode:'lines',lat:last?.route_lats||[],lon:last?.route_lons||[],line:{width:5,color:'#fff36b'},hoverinfo:'skip',name:'Latest flight'},{type:'scattergeo',mode:'markers',lat:a.map(p=>p.x),lon:a.map(p=>p.y),text:a.map(p=>`${p.code||'Unknown'} · ${p.name||''} · ${p.n} mapped endpoints`),hoverinfo:'text',marker:{size:a.map(p=>Math.min(10,3+Math.sqrt(p.n))),color:'#f4b96b'},name:'Airports'}],{...base,showlegend:true,legend:{orientation:'h'},geo:{projection:{type:'natural earth'},showland:true,showocean:true,showcountries:true,showlakes:true,landcolor:'#233348',oceancolor:'#0b1420',lakecolor:'#0b1420',countrycolor:'#43546b',coastlinecolor:'#52647b',bgcolor:'#121c29'}},plotConfig);}
-
-function mapPlot(rows,replay=null){return renderFlightMap(rows,classicMap,replay);}
+// Group classic traces by thickness instead of allocating one trace per route.
+const classicHandlers=new WeakMap();
+export async function classicMap(rows,tracking=null,options={},target='mapClassic'){
+ const data=options.data||mapData(rows,options.highlight!==false),groups=new Map();
+ for(const f of data.routes.features){
+  const n=f.properties.count,g=groups.get(n)||{lat:[],lon:[],customdata:[],text:[],width:f.properties.thickness};
+  for(const line of f.geometry.coordinates){for(const [lon,lat] of line){g.lat.push(lat);g.lon.push(lon);g.customdata.push(f.properties.flightIds);g.text.push(n+' flight'+(n===1?'':'s'));}g.lat.push(null);g.lon.push(null);g.customdata.push(null);g.text.push('');}
+  groups.set(n,g);
+ }
+ const traces=[...groups.values()].map((g,i)=>({type:'scattergeo',mode:'lines',lat:g.lat,lon:g.lon,customdata:g.customdata,text:g.text,line:{width:g.width,color:'#60a5fa'},opacity:.65,hovertemplate:'%{text}<extra></extra>',showlegend:i===0,name:'Flights'}));
+ if(data.recent.features.length){const f=data.recent.features[0],lat=[],lon=[];for(const line of f.geometry.coordinates){for(const [x,y] of line){lat.push(y);lon.push(x);}lat.push(null);lon.push(null);}for(const [width,color,name] of [[9,'#111827',null],[5,'#fff36b','Latest flight']])traces.push({type:'scattergeo',mode:'lines',lat,lon,customdata:lat.map(()=>f.properties.flightIds),line:{width,color},hoverinfo:'skip',showlegend:!!name,name:name||''});}
+ const points=data.airports.features;traces.push({type:'scattergeo',mode:'markers',lat:points.map(p=>p.geometry.coordinates[1]),lon:points.map(p=>p.geometry.coordinates[0]),text:points.map(p=>p.properties.code+' · '+p.properties.name+' · '+p.properties.visits+' mapped endpoints'),hoverinfo:'text',marker:{size:points.map(p=>Math.min(10,3+Math.sqrt(p.properties.visits))),color:'#f4b96b'},name:'Airports'});
+ const el=$(target);await Plotly.react(el,traces,{...base,uirevision:target,showlegend:true,legend:{orientation:'h'},geo:{projection:{type:'natural earth'},showland:true,showocean:true,showcountries:true,showlakes:true,landcolor:'#233348',oceancolor:'#0b1420',lakecolor:'#0b1420',countrycolor:'#43546b',coastlinecolor:'#52647b',bgcolor:'#121c29'}},plotConfig);
+ let handler=classicHandlers.get(el);if(!handler){handler={callback:null};classicHandlers.set(el,handler);el.on?.('plotly_click',e=>{const ids=clickedFlightIds(e.points?.filter(p=>p.customdata).map(p=>({properties:{flightIds:p.customdata}})));if(ids.length)handler.callback?.(ids);});}handler.callback=options.onFlight;
+}
+function mapPlot(rows,replay=null,options={}){return renderFlightMap(rows,classicMap,replay,options);}
+const detailMap=createFlightMapController({mapVector:'detailMapVector',mapClassic:'detailMapClassic',basemapStatus:'detailMapStatus',basemap:'detailBasemap',majorLabels:'detailLabels',vectorMapKey:'detailMapKey'},true);
+export function detailMapPlot(rows,onFlight){return detailMap.render(rows,(r,t,o)=>classicMap(r,t,o,'detailMapClassic'),null,{highlight:false,onFlight});}
+export const resetDetailMap=detailMap.reset,retryDetailMap=detailMap.retry;
+export function disposeDetailMap(){detailMap.dispose();const el=$('detailMapClassic');if(window.Plotly&&el.data)Plotly.purge(el);classicHandlers.delete(el);}
 export {pie,mapPlot,resetFlightMap,retryFlightMap};
 
 const chartLayout={...base,margin:{l:72,r:20,t:12,b:60},hovermode:'closest',xaxis:{title:'Flight number (chronological)',gridcolor:'#29384a',zerolinecolor:'#43546b'},yaxis:{gridcolor:'#29384a',zerolinecolor:'#43546b'},legend:{orientation:'h',y:-.22},showlegend:true};
