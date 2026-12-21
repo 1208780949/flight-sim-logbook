@@ -61,3 +61,7 @@ button.danger{color:#fca5a5;border-color:#74434b}button.danger:hover:not(:disabl
 .detail-log td:nth-child(10){white-space:pre-wrap;max-width:280px;min-width:100px;overflow-wrap:anywhere}
 .route-picker{max-width:1350px}
 @media(max-width:1000px){.detail-groups{grid-template-columns:1fr}.detail-dialog{padding:10px}.detail-head{top:-10px}}
+
+.clickable-pie .slice{cursor:pointer}
+
+@media(min-width:1001px){.detail-groups{grid-template-columns:repeat(auto-fit,minmax(270px,1fr))}}

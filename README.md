@@ -1,12 +1,19 @@
-# Flight Sim Logbook v1.22
+# Flight Sim Logbook v1.23
 
-## Upgrade from v1.21
+## Upgrade from v1.22
 
 1. Export a JSON backup from your current website.
-2. Extract the v1.22 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
+2. Extract the v1.23 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
 3. Commit, let GitHub Pages redeploy and hard refresh (Ctrl+F5). Sign in and open Aircraft Analytics.
 
 No database migration, rules changes, new Firestore collection, reimport, or file deletions are needed. All existing data is retained. Payware purchases are saved under `meta.payware` in the existing owner-only metadata document, included in JSON backup exports and protected by transactional stale-record checks. Adding, editing or deleting a purchase normally costs one document read and at most one write. Calculations use the complete locally loaded logbook; no separate costs are stored on flight records. No extra Firestore operations are needed for maps, filters, recalculations or toggling costs.
+
+## v1.23 — Aircraft Analytics drill-downs
+
+- Each aircraft type, family and airline / GA row in Aircraft Analytics has a **Details** button. Clicking a slice in the corresponding block-time pie opens the same dialog. The chart retains its current block-time weighting; the detail is for the complete selected category, including all its flights regardless of replay position or logbook filters. Clicking during replay pauses playback.
+- Details show the existing independent interactive map (no replay or latest-flight highlight), and all matching logbook entries with the existing Open entry action. Aircraft type: flight counts by airport, airline and individual aircraft entry. Aircraft family: by airport, airline, ICAO type and aircraft entry. Airline: by airport, ICAO type, family and aircraft entry.
+- Airport Analytics details retain their existing visit-based type/family/aircraft entry tables and add **Flights by airline**. Counts labelled Flights count each logbook record once for each applicable category; a same-airport flight counts once in that airport's flight-count row. A flight with two different airports contributes once to each airport. Missing endpoints are excluded from airport counts; unknown categories stay grouped as UNKNOWN. Maps retain their existing visit-based airport dots.
+- No Firestore changes or additional reads are needed. All detail data is derived from the locally loaded, profile-linked logbook. Automated checks cover all categories in the 1,260-flight regression dataset, counts for same-airport legs, unknown categories and mocked pie clicks through successive redraws. Live browser rendering is not verified.
 
 ## v1.22 — Smoother replay, route frequency and drill-downs
 

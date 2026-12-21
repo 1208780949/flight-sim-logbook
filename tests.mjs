@@ -181,6 +181,21 @@ const detailRows=[{id:'1',visit_departure_icao:'EGLL',visit_arrival_icao:'EGLL',
 const airportDetail=detailData(detailRows,'airport','EGLL');assert.equal(airportDetail.flights.length,2);assert.equal(airportDetail.visits,3);assert.equal(airportDetail.types.get('B738'),2);assert.equal(airportDetail.families.get('A320'),1);assert.equal(airportDetail.aircraft.get('a'),2);
 const aircraftDetail=detailData(detailRows,'aircraft','a');assert.equal(aircraftDetail.flights.length,2);assert.equal(aircraftDetail.visits,4);assert.equal(aircraftDetail.airports.get('EGLL'),2);assert.equal(aircraftDetail.airports.get('KJFK'),1);
 assert.equal(detailData(detailRows,'aircraft','none').flights.length,0);
+// A same-airport flight is one flight in the new category and airline tables,
+ // whereas the pre-existing airport visit reports continue counting both endpoints.
+const categorised=[{...detailRows[0],airline:'SAS'},{...detailRows[1],airline:'SAS'},{...detailRows[2],airline:'GA'},{id:'4',visit_departure_icao:'EGLL',visit_arrival_icao:'',aircraft_icao:'B739',aircraft_family:'737',aircraft_id:'c',airline:'SAS'},{id:'5',visit_departure_icao:'',visit_arrival_icao:'KJFK',aircraft_icao:'',aircraft_family:'',aircraft_id:'d',airline:''}];
+const byType=detailData(categorised,'type','B738');assert.deepEqual(byType.flights.map(f=>f.id),['1','3']);assert.equal(byType.airports.get('EGLL'),1);assert.equal(byType.airlines.get('SAS'),1);assert.equal(byType.airlines.get('GA'),1);assert.equal(byType.aircraft.get('a'),2);
+const byFamily=detailData(categorised,'family','737');assert.equal(byFamily.flights.length,3);assert.equal(byFamily.types.get('B738'),2);assert.equal(byFamily.types.get('B739'),1);assert.equal(byFamily.airports.get('EGLL'),2);assert.equal(byFamily.airlines.get('SAS'),2);
+const byAirline=detailData(categorised,'airline','SAS');assert.equal(byAirline.flights.length,3);assert.equal(byAirline.airports.get('EGLL'),3);assert.equal(byAirline.families.get('737'),2);assert.equal(byAirline.types.get('A320'),1);assert.equal(byAirline.aircraft.get('b'),1);assert.equal(byAirline.airports.has(''),false);
+const airportAirlines=detailData(categorised,'airport','EGLL');assert.equal(airportAirlines.visits,4);assert.equal(airportAirlines.flights.length,3);assert.equal(airportAirlines.airlines.get('SAS'),3);
+for(const kind of ['type','family','airline'])assert.equal(detailData(categorised,kind,'UNKNOWN').flights[0].id,'5');
+const allProjected=aggregate(projected);
+for(const kind of ['type','family','airline'])for(const [label,stats] of allProjected[kind]){
+ const view=detailData(projected,kind,label);assert.equal(view.flights.length,stats.count);
+ for(const map of [view.types,view.families,view.aircraft,view.airlines])assert.equal([...map.values()].reduce((n,count)=>n+count,0),stats.count);
+ for(const [code,n] of view.airports)assert.equal(n,view.flights.filter(f=>f.visit_departure_icao===code||f.visit_arrival_icao===code).length);
+}
+
 const sampleAirport=[...aggregate(d.flights).airport.keys()][0],sampleAirportDetail=detailData(d.flights,'airport',sampleAirport);
 assert.equal(sampleAirportDetail.visits,aggregate(d.flights).airport.get(sampleAirport));for(const m of [sampleAirportDetail.types,sampleAirportDetail.families,sampleAirportDetail.aircraft])assert.equal([...m.values()].reduce((n,v)=>n+v,0),sampleAirportDetail.visits);
 
@@ -228,8 +243,23 @@ globalThis.Plotly={react:async(el,traces)=>{assert.equal(el,classicElement);clas
 await classicMap(pairRows,null,{highlight:false,onFlight:ids=>classicSelected=ids});
 assert.equal(classicTraces[0].line.width,routeThickness(3));assert.equal(classicTraces.some(t=>t.name==='Latest flight'),false);
 classicElement.plotly_click({points:[{customdata:classicTraces[0].customdata[0]}]});assert.deepEqual(classicSelected,['out','back','unmapped']);
+// Pie clicks retain raw category keys, update callbacks without attaching
+// another listener, and do not affect the airport analytics pies.
+const {pie}=await import('./plots.js');
+const pieElements=new Map();globalThis.document={getElementById:id=>{if(!pieElements.has(id))pieElements.set(id,{listeners:[],on(event,callback){this.listeners.push([event,callback]);}});return pieElements.get(id);}};
+let pieTrace;globalThis.Plotly={react:async(el,traces)=>{pieTrace=traces[0];}};
+const pieMap=new Map([['B738',{block:7200}],['UNKNOWN',{block:3600}]]);
+let selected=[];await pie('typePie',pieMap,false,id=>selected.push(['type',id]));
+assert.deepEqual(pieTrace.labels,['B738','UNKNOWN']);assert.deepEqual(pieTrace.values,[2,1]);
+const pieEl=pieElements.get('typePie');assert.equal(pieEl.listeners.length,1);assert.equal(pieEl.listeners[0][0],'plotly_click');
+pieEl.listeners[0][1]({points:[{label:'UNKNOWN'}]});assert.deepEqual(selected,[['type','UNKNOWN']]);
+await pie('typePie',pieMap,false,id=>selected.push(['new',id]));assert.equal(pieEl.listeners.length,1);
+pieEl.listeners[0][1]({points:[{label:'B738'}]});assert.deepEqual(selected.at(-1),['new','B738']);
+pieEl.listeners[0][1]({points:[]});assert.equal(selected.length,2);
+for(const kind of ['family','airline']){await pie(kind+'Pie',pieMap,false,id=>selected.push([kind,id]));pieElements.get(kind+'Pie').listeners[0][1]({points:[{label:'B738'}]});assert.deepEqual(selected.at(-1),[kind,'B738']);}
+await pie('airportPie',new Map([['EGLL',3]]),true);assert.equal(pieElements.get('airportPie').listeners.length,0);assert.deepEqual(pieTrace.values,[3]);
 delete globalThis.Plotly;delete globalThis.document;
-console.log('PASS: classic route widths, route selection, and airport/aircraft detail counts.');
+console.log('PASS: classic route widths, route selection, five detail kinds, exact category counts and replay-safe pie selection.');
 // Pagination boundaries and sliding numbered windows.
 const {pageState,pageButtons}=await import('./pagination.js');
 assert.deepEqual(pageState(1260,50,0),{page:0,total:26,start:0,end:50});

@@ -4,7 +4,13 @@ import {formatBlock} from './block-time.js';
 const $=id=>document.getElementById(id);
 const plotConfig={responsive:true,displaylogo:false}, base={paper_bgcolor:"#121c29",plot_bgcolor:"#121c29",font:{color:"#e5edf6",size:11},margin:{l:8,r:8,t:6,b:8},uirevision:"logbook"};
 function color(s){let n=0;for(const c of s)n=(n*31+c.charCodeAt(0))>>>0;return `hsl(${n%360},65%,55%)`;}
-function pie(id,map,airport=false){const entries=[...map].map(([k,v])=>[k,airport?v:v.block/3600]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);return Plotly.react($(id),[{type:'pie',labels:entries.map(x=>x[0]),values:entries.map(x=>x[1]),customdata:airport?undefined:entries.map(x=>formatBlock(x[1]*3600)),marker:{colors:entries.map(x=>color(x[0]))},hole:.36,sort:false,textinfo:'label+percent',textposition:'inside',hovertemplate:airport?'%{label}<br>%{value:.0f} visits<br>%{percent}<extra></extra>':'%{label}<br>%{customdata} block time<br>%{percent}<extra></extra>'}],{...base,showlegend:false,uniformtext:{minsize:10,mode:'hide'},annotations:entries.length?[]:[{text:'No data',showarrow:false,x:.5,y:.5}]},plotConfig);}
+const pieHandlers=new WeakMap();
+async function pie(id,map,airport=false,onSelect=null){const entries=[...map].map(([k,v])=>[k,airport?v:v.block/3600]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);const el=$(id);await Plotly.react(el,[{type:'pie',labels:entries.map(x=>x[0]),values:entries.map(x=>x[1]),customdata:airport?undefined:entries.map(x=>formatBlock(x[1]*3600)),marker:{colors:entries.map(x=>color(x[0]))},hole:.36,sort:false,textinfo:'label+percent',textposition:'inside',hovertemplate:airport?'%{label}<br>%{value:.0f} visits<br>%{percent}<extra></extra>':'%{label}<br>%{customdata} block time<br>%{percent}'+(onSelect?'<br>Click for details':'')+'<extra></extra>'}],{...base,showlegend:false,uniformtext:{minsize:10,mode:'hide'},annotations:entries.length?[]:[{text:'No data',showarrow:false,x:.5,y:.5}]},plotConfig);
+ // Plotly.react reuses its element. Attach only once and update the callback
+ // after each render so replay never accumulates duplicate click listeners.
+ let state=pieHandlers.get(el);if(!state&&onSelect){state={callback:null};pieHandlers.set(el,state);el.on?.('plotly_click',event=>{const label=event?.points?.[0]?.label;if(label!=null)state.callback?.(String(label));});}
+ if(state)state.callback=onSelect;
+}
 // Group classic traces by thickness instead of allocating one trace per route.
 const classicHandlers=new WeakMap();
 export async function classicMap(rows,tracking=null,options={},target='mapClassic'){
