@@ -1,12 +1,19 @@
-# Flight Sim Logbook v1.23
+# Flight Sim Logbook v1.24
 
-## Upgrade from v1.22
+## Upgrade from v1.23
 
 1. Export a JSON backup from your current website.
-2. Extract the v1.23 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
+2. Extract the v1.24 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
 3. Commit, let GitHub Pages redeploy and hard refresh (Ctrl+F5). Sign in and open Aircraft Analytics.
 
 No database migration, rules changes, new Firestore collection, reimport, or file deletions are needed. All existing data is retained. Payware purchases are saved under `meta.payware` in the existing owner-only metadata document, included in JSON backup exports and protected by transactional stale-record checks. Adding, editing or deleting a purchase normally costs one document read and at most one write. Calculations use the complete locally loaded logbook; no separate costs are stored on flight records. No extra Firestore operations are needed for maps, filters, recalculations or toggling costs.
+
+## v1.24 — Airport map filtering and landing chart
+
+- On the main Aircraft Analytics flight map, click an airport marker to show routes to and from that airport, within the current replay position. Playback pauses and the current map view is retained. The filter applies to the map only; charts and statistics remain unchanged. Click another visible airport to change the filter or **Clear airport filter** to restore all routes. The filter also constrains subsequent replay auto-zoom windows.
+- Hover over a route to highlight its complete connection in turquoise. Airport markers take precedence over nearby route lines. Clicking any route opens the list of matching flights, even when only one flight is present; select **Open entry** to edit. Clicking the latest-flight highlight also lists all displayed flights on that connection. Detail maps also use the flight list, without airport filtering.
+- The Landing Analytics scatter plot initially displays −300 to 0 FPM on the vertical axis; drag/zoom or use the Plotly controls to inspect rates outside the default view. All recorded rates and running averages are unchanged. Landing-rate axes, hover labels and analytics summaries identify the unit as FPM.
+- Regression checks cover airport filtering in both directions, marker click precedence, route hover/clear, switching filters with the same flight count, classic-map callbacks and scatter-axis limits. MapLibre and Plotly APIs were mocked; live browser interaction has not been verified.
 
 ## v1.23 — Aircraft Analytics drill-downs
 

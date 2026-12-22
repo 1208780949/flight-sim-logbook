@@ -14,17 +14,32 @@ async function pie(id,map,airport=false,onSelect=null){const entries=[...map].ma
 // Group classic traces by thickness instead of allocating one trace per route.
 const classicHandlers=new WeakMap();
 export async function classicMap(rows,tracking=null,options={},target='mapClassic'){
- const data=options.data||mapData(rows,options.highlight!==false),groups=new Map();
+ const data=options.data||mapData(rows,options.highlight!==false),groups=new Map(),routesByIds=new Map(data.routes.features.map(f=>[f.properties.flightIds,f]));
  for(const f of data.routes.features){
   const n=f.properties.count,g=groups.get(n)||{lat:[],lon:[],customdata:[],text:[],width:f.properties.thickness};
   for(const line of f.geometry.coordinates){for(const [lon,lat] of line){g.lat.push(lat);g.lon.push(lon);g.customdata.push(f.properties.flightIds);g.text.push(n+' flight'+(n===1?'':'s'));}g.lat.push(null);g.lon.push(null);g.customdata.push(null);g.text.push('');}
   groups.set(n,g);
  }
  const traces=[...groups.values()].map((g,i)=>({type:'scattergeo',mode:'lines',lat:g.lat,lon:g.lon,customdata:g.customdata,text:g.text,line:{width:g.width,color:'#60a5fa'},opacity:.65,hovertemplate:'%{text}<extra></extra>',showlegend:i===0,name:'Flights'}));
- if(data.recent.features.length){const f=data.recent.features[0],lat=[],lon=[];for(const line of f.geometry.coordinates){for(const [x,y] of line){lat.push(y);lon.push(x);}lat.push(null);lon.push(null);}for(const [width,color,name] of [[9,'#111827',null],[5,'#fff36b','Latest flight']])traces.push({type:'scattergeo',mode:'lines',lat,lon,customdata:lat.map(()=>f.properties.flightIds),line:{width,color},hoverinfo:'skip',showlegend:!!name,name:name||''});}
- const points=data.airports.features;traces.push({type:'scattergeo',mode:'markers',lat:points.map(p=>p.geometry.coordinates[1]),lon:points.map(p=>p.geometry.coordinates[0]),text:points.map(p=>p.properties.code+' · '+p.properties.name+' · '+p.properties.visits+' mapped endpoints'),hoverinfo:'text',marker:{size:points.map(p=>Math.min(10,3+Math.sqrt(p.properties.visits))),color:'#f4b96b'},name:'Airports'});
+ if(data.recent.features.length){const f=data.recent.features[0],lat=[],lon=[];for(const line of f.geometry.coordinates){for(const [x,y] of line){lat.push(y);lon.push(x);}lat.push(null);lon.push(null);}for(const [width,color,name] of [[9,'#111827',null],[5,'#fff36b','Latest flight']])traces.push({type:'scattergeo',mode:'lines',lat,lon,customdata:lat.map(()=>data.routes.features.find(r=>r.properties.routeKey===f.properties.routeKey)?.properties.flightIds||f.properties.flightIds),line:{width,color},hoverinfo:'skip',showlegend:!!name,name:name||''});}
+ const hoverIndex=options.onAirport?traces.length:null;
+ if(hoverIndex!==null)traces.push({type:'scattergeo',mode:'lines',lat:[],lon:[],customdata:[],line:{width:4,color:'#5fffea'},hoverinfo:'skip',showlegend:false,name:'Hovered route'});
+ const points=data.airports.features;traces.push({type:'scattergeo',mode:'markers',lat:points.map(p=>p.geometry.coordinates[1]),lon:points.map(p=>p.geometry.coordinates[0]),customdata:points.map(p=>({airport:p.properties.code})),text:points.map(p=>p.properties.code+' · '+p.properties.name+' · '+p.properties.visits+' mapped endpoints'),hoverinfo:'text',marker:{size:points.map(p=>Math.min(10,3+Math.sqrt(p.properties.visits))),color:'#f4b96b'},name:'Airports'});
  const el=$(target);await Plotly.react(el,traces,{...base,uirevision:target,showlegend:true,legend:{orientation:'h'},geo:{projection:{type:'natural earth'},showland:true,showocean:true,showcountries:true,showlakes:true,landcolor:'#233348',oceancolor:'#0b1420',lakecolor:'#0b1420',countrycolor:'#43546b',coastlinecolor:'#52647b',bgcolor:'#121c29'}},plotConfig);
- let handler=classicHandlers.get(el);if(!handler){handler={callback:null};classicHandlers.set(el,handler);el.on?.('plotly_click',e=>{const ids=clickedFlightIds(e.points?.filter(p=>p.customdata).map(p=>({properties:{flightIds:p.customdata}})));if(ids.length)handler.callback?.(ids);});}handler.callback=options.onFlight;
+ let handler=classicHandlers.get(el);
+ if(!handler){
+  handler={callback:null,airport:null,hoverIndex:null,hovered:null,routes:new Map()};classicHandlers.set(el,handler);
+  el.on?.('plotly_click',e=>{const airport=e.points?.find(p=>p.customdata?.airport&&p.customdata.airport!=='Unknown');if(airport&&handler.airport){handler.airport(airport.customdata.airport);return;}const ids=clickedFlightIds(e.points?.filter(p=>typeof p.customdata==='string').map(p=>({properties:{flightIds:p.customdata}})));if(ids.length)handler.callback?.(ids);});
+  const hover=key=>{
+   if(handler.hoverIndex===null||handler.hovered===key)return;
+   handler.hovered=key;const f=handler.routes.get(key),lat=[],lon=[];
+   if(f)for(const line of f.geometry.coordinates){for(const [x,y] of line){lat.push(y);lon.push(x);}lat.push(null);lon.push(null);}
+   Plotly.restyle(el,{lat:[lat],lon:[lon],customdata:[lat.map(()=>key)],'line.width':f?f.properties.thickness+3:4},[handler.hoverIndex]);
+  };
+  el.on?.('plotly_hover',e=>hover(e.points?.find(p=>typeof p.customdata==='string')?.customdata??null));
+  el.on?.('plotly_unhover',()=>hover(null));
+ }
+ handler.callback=options.onFlight;handler.airport=options.onAirport;handler.hoverIndex=hoverIndex;handler.hovered=null;handler.routes=routesByIds;
 }
 function mapPlot(rows,replay=null,options={}){return renderFlightMap(rows,classicMap,replay,options);}
 const detailMap=createFlightMapController({mapVector:'detailMapVector',mapClassic:'detailMapClassic',basemapStatus:'detailMapStatus',basemap:'detailBasemap',majorLabels:'detailLabels',vectorMapKey:'detailMapKey'},true);
@@ -42,13 +57,13 @@ export function cumulativePlot(id,series,position){
  return Plotly.react($(id),traces,{...chartLayout,margin:{l:72,r:20,t:12,b:58},legend:{orientation:'v',x:1.02,y:1},xaxis:{...chartLayout.xaxis,range:[0,Math.max(1,series.x.length-1)]},yaxis:{...chartLayout.yaxis,title:'Cumulative block hours',range:[0,Math.max(1,...series.groups.map(g=>g.total/3600))*1.04]},annotations:series.groups.length?[]:emptyNote('No flights')},plotConfig);
 }
 export function landingTrendPlot(series,window,show){
- const traces=[{type:'scattergl',mode:'markers',name:'Recorded landing rate',x:series.x,y:series.rates,marker:{size:5,color:'#60a5fa',opacity:.65},hovertemplate:'Flight %{x}<br>Landing rate %{y:.2f}<extra></extra>'}];
- if(show)traces.push({type:'scatter',mode:'lines',name:`${window}-flight running average`,x:series.x,y:series.average,customdata:series.counts,line:{color:'#f4b96b',width:2},connectgaps:false,hovertemplate:'Flight %{x}<br>Average %{y:.2f}<br>%{customdata} recorded rates in window<extra></extra>'});
- return Plotly.react($('landingTrend'),traces,{...chartLayout,yaxis:{...chartLayout.yaxis,title:'Landing rate (signed raw value)'},annotations:series.rates.some(v=>v!==null)?[]:emptyNote('No recorded landing rates')},plotConfig);
+ const traces=[{type:'scattergl',mode:'markers',name:'Recorded landing rate',x:series.x,y:series.rates,marker:{size:5,color:'#60a5fa',opacity:.65},hovertemplate:'Flight %{x}<br>Landing rate %{y:.2f} FPM<extra></extra>'}];
+ if(show)traces.push({type:'scatter',mode:'lines',name:`${window}-flight running average`,x:series.x,y:series.average,customdata:series.counts,line:{color:'#f4b96b',width:2},connectgaps:false,hovertemplate:'Flight %{x}<br>Average %{y:.2f} FPM<br>%{customdata} recorded rates in window<extra></extra>'});
+ return Plotly.react($('landingTrend'),traces,{...chartLayout,yaxis:{...chartLayout.yaxis,title:'Landing rate (FPM)',range:[-300,0],autorange:false},annotations:series.rates.some(v=>v!==null)?[]:emptyNote('No recorded landing rates')},plotConfig);
 }
 export function landingBar(id,groups){
  const valid=groups.filter(g=>g.average!==null),labels=valid.map(g=>g.name);$(id).style.height=`${Math.max(310,valid.length*24+75)}px`;
- return Plotly.react($(id),[{type:'bar',orientation:'h',y:labels,x:valid.map(g=>g.average),customdata:valid.map(g=>[g.rates,g.flights]),marker:{color:labels.map(color)},hovertemplate:'%{y}<br>Average %{x:.2f}<br>%{customdata[0]} recorded rates / %{customdata[1]} flights<extra></extra>'}],{...chartLayout,margin:{l:125,r:22,t:10,b:45},showlegend:false,xaxis:{...chartLayout.xaxis,title:'Average landing rate (signed raw value)'},yaxis:{...chartLayout.yaxis,autorange:'reversed',automargin:true,type:'category'},annotations:valid.length?[]:emptyNote('No recorded landing rates')},plotConfig);
+ return Plotly.react($(id),[{type:'bar',orientation:'h',y:labels,x:valid.map(g=>g.average),customdata:valid.map(g=>[g.rates,g.flights]),marker:{color:labels.map(color)},hovertemplate:'%{y}<br>Average %{x:.2f} FPM<br>%{customdata[0]} recorded rates / %{customdata[1]} flights<extra></extra>'}],{...chartLayout,margin:{l:125,r:22,t:10,b:45},showlegend:false,xaxis:{...chartLayout.xaxis,title:'Average landing rate (FPM)'},yaxis:{...chartLayout.yaxis,autorange:'reversed',automargin:true,type:'category'},annotations:valid.length?[]:emptyNote('No recorded landing rates')},plotConfig);
 }
 
 // Separate lightweight geographic map; no change to the animated aircraft map.

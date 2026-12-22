@@ -31,6 +31,10 @@ export function routeKey(f,index=0){
 }
 const geometryCache=new WeakMap();
 function routeGeometry(f){let result=geometryCache.get(f);if(!result){result=splitRoute(f.route_lats,f.route_lons);geometryCache.set(f,result);}return result;}
+export function filterMapRows(rows,airport){
+ const code=String(airport||'').trim().toUpperCase();
+ return code?rows.filter(f=>[f.visit_departure_icao,f.visit_arrival_icao].some(v=>String(v||'').trim().toUpperCase()===code)):rows;
+}
 export function mapData(rows,highlight=true){
  const groups=new Map(),points=new Map();let recent=[];
  for(const [index,f] of rows.entries()){
@@ -38,14 +42,14 @@ export function mapData(rows,highlight=true){
   group.count++;if(f.id!=null)group.ids.push(String(f.id));groups.set(key,group);
   if(!f.mappable)continue;
   const lines=routeGeometry(f);
-  if(lines.length){group.lines??=lines;if(highlight)recent=[feature('MultiLineString',lines,{flightIds:JSON.stringify(f.id==null?[]:[String(f.id)])})];}
+  if(lines.length){group.lines??=lines;if(highlight)recent=[feature('MultiLineString',lines,{routeKey:key,flightIds:JSON.stringify(f.id==null?[]:[String(f.id)])})];}
   for(const [code,name,lat,lon] of [[f.visit_departure_icao,f.origin_name,f.origin_lat,f.origin_lon],[f.visit_arrival_icao,f.destination_name,f.destination_lat,f.destination_lon]]){
    if(!valid(lat,lon))continue;
    const key=JSON.stringify([code||'',lat,lon]),p=points.get(key)||{code:code||'Unknown',name:name||'',visits:0,lat,lon};
    p.visits++;points.set(key,p);
   }
  }
- const routes=[...groups.values()].filter(g=>g.lines).map(g=>feature('MultiLineString',g.lines,{count:g.count,thickness:routeThickness(g.count),flightIds:JSON.stringify(g.ids)}));
+ const routes=[...groups].filter(([,g])=>g.lines).map(([key,g])=>feature('MultiLineString',g.lines,{routeKey:key,count:g.count,thickness:routeThickness(g.count),flightIds:JSON.stringify(g.ids)}));
  return {routes:fc(routes),recent:fc(recent),airports:fc([...points.values()].map(p=>feature('Point',[p.lon,clampLat(p.lat)],{code:p.code,name:p.name,visits:p.visits})))};
 }
 // MapLibre properties are serialized strings so feature queries survive workers.
@@ -111,17 +115,18 @@ export function declutterBasemap(map){
  return major;
 }
 export function createFlightMapController(ids={},detail=false){
-let map=null,mode=null,ready=false,latest=mapData([]),latestRows=[],generation=0,timeout=null,labels=true,camera=null,major=[],popup=null,failedMode=null,appliedLabels=null,tracking=null,followKey=null,commandedCamera=null,clickFlight=null,highlight=true,lastInput=null;
+let map=null,mode=null,ready=false,latest=mapData([]),latestRows=[],generation=0,timeout=null,labels=true,camera=null,major=[],popup=null,failedMode=null,appliedLabels=null,tracking=null,followKey=null,commandedCamera=null,clickFlight=null,clickAirport=null,hoverKey=null,highlight=true,lastInput=null;
 const $=id=>document.getElementById(ids[id]||id);
 function status(s){$('basemapStatus').textContent=s;}
 function resetCamera(){followKey=null;commandedCamera=null;if(map&&ready){const bounds=detail?replayBounds(latestRows,map.getCenter().lng):null;map.fitBounds(bounds||[[-179,-65],[179,80]],{padding:24,maxZoom:detail?8:16,duration:0});}}
-function destroy(){generation++;clearTimeout(timeout);if(popup){popup.remove();popup=null;}if(map){map.remove();map=null;}ready=false;major=[];appliedLabels=null;followKey=null;commandedCamera=null;}
+function destroy(){generation++;clearTimeout(timeout);if(popup){popup.remove();popup=null;}if(map){map.remove();map=null;}ready=false;hoverKey=null;major=[];appliedLabels=null;followKey=null;commandedCamera=null;}
 function cameraState(){if(map&&ready){const c=map.getCenter();camera={center:[c.lng,c.lat],zoom:map.getZoom()};}}
-function displayClassic(reason,classic){destroy();mode='classic';$('mapVector').hidden=true;$('mapClassic').hidden=false;$('majorLabels').disabled=true;$('vectorMapKey').hidden=true;status(reason||'');return classic(latestRows,tracking,{highlight,onFlight:clickFlight,data:latest});}
-function sync(){if(!ready||!map)return;for(const [id,data] of Object.entries(latest)){const source=map.getSource('logbook-'+id);if(source)source.setData(data);}}
+function displayClassic(reason,classic){destroy();mode='classic';$('mapVector').hidden=true;$('mapClassic').hidden=false;$('majorLabels').disabled=true;$('vectorMapKey').hidden=true;status(reason||'');return classic(latestRows,tracking,{highlight,onFlight:clickFlight,onAirport:clickAirport,data:latest});}
+function setHover(key=null){if(detail||hoverKey===key||!map)return;hoverKey=key;map.setFilter('logbook-route-hover',['==',['get','routeKey'],key??'']);}
+function sync(){if(!ready||!map)return;setHover();if(popup)popup.remove();for(const [id,data] of Object.entries(latest)){const source=map.getSource('logbook-'+id);if(source)source.setData(data);}}
 function followReplay(){
  if(!ready||!map||!tracking){if(followKey!==null)map?.stop?.();followKey=null;commandedCamera=null;return;}
- const frame=replayWindow(tracking.rows,tracking.position,tracking.speed,tracking.back,tracking.ahead);
+ const frame=filterMapRows(replayWindow(tracking.rows,tracking.position,tracking.speed,tracking.back,tracking.ahead),tracking.airport);
  const bounds=replayBounds(frame,map.getCenter().lng);if(!bounds)return;
  const size=map.getContainer?.()||{clientWidth:800,clientHeight:500};
  const dims={width:size.clientWidth||800,height:size.clientHeight||500};
@@ -143,19 +148,23 @@ function overlay(){
  map.addLayer({id:'logbook-routes',type:'line',source:'logbook-routes',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':dark?'#70b6ff':'#2367b4','line-width':['interpolate',['linear'],['zoom'],0,['*',0.8,['get','thickness']],6,['*',1.5,['get','thickness']],12,['*',2.5,['get','thickness']]],'line-opacity':dark?0.55:0.48}});
  map.addLayer({id:'logbook-recent-halo',type:'line',source:'logbook-recent',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':dark?'#111827':'#ffffff','line-width':9,'line-opacity':0.95}});
  map.addLayer({id:'logbook-recent',type:'line',source:'logbook-recent',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':dark?'#fff36b':'#b54708','line-width':5,'line-opacity':1}});
+ if(!detail)map.addLayer({id:'logbook-route-hover',type:'line',source:'logbook-routes',filter:['==',['get','routeKey'],''],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':dark?'#5fffea':'#008578','line-width':['interpolate',['linear'],['zoom'],0,['+',2,['*',0.8,['get','thickness']]],6,['+',2,['*',1.5,['get','thickness']]],12,['+',2,['*',2.5,['get','thickness']]]],'line-opacity':1}});
  map.addLayer({id:'logbook-airports',type:'circle',source:'logbook-airports',paint:{'circle-color':dark?'#ffc16e':'#ac5209','circle-radius':['interpolate',['linear'],['get','visits'],1,2.6,10,4.5,50,7,150,9],'circle-stroke-width':0.8,'circle-stroke-color':dark?'#17202e':'#fff','circle-opacity':0.95}});
  map.addLayer({id:'logbook-route-hit',type:'line',source:'logbook-routes',paint:{'line-width':['max',10,['*',3,['get','thickness']]],'line-opacity':0}});
- map.on('mouseenter','logbook-route-hit',()=>{map.getCanvas().style.cursor='pointer';});
- map.on('mouseleave','logbook-route-hit',()=>{map.getCanvas().style.cursor='';});
- map.on('click',e=>{if(!clickFlight||!map.queryRenderedFeatures)return;const layers=['logbook-route-hit','logbook-recent'];const ids=clickedFlightIds(map.queryRenderedFeatures(e.point,{layers}));if(ids.length)clickFlight(ids);});
+ const atAirport=e=>clickAirport?map.queryRenderedFeatures(e.point,{layers:['logbook-airports']}).find(f=>f.properties?.code&&f.properties.code!=='Unknown'):null;
+ const atRoute=e=>map.queryRenderedFeatures(e.point,{layers:['logbook-route-hit','logbook-recent']});
+ const routeFeature=f=>latest.routes.features.find(r=>r.properties.routeKey===f.properties?.routeKey)||f;
+ map.on('mousemove',e=>{const airport=atAirport(e),route=airport?null:atRoute(e)[0];setHover(route?.properties?.routeKey??null);map.getCanvas().style.cursor=airport||route?'pointer':'';});
+ map.on('mouseout',()=>{setHover();map.getCanvas().style.cursor='';});
+ map.on('click',e=>{if(!map.queryRenderedFeatures)return;const airport=atAirport(e);if(airport){popup?.remove();clickAirport(airport.properties.code);return;}if(!clickFlight)return;const hits=atRoute(e);const ids=clickedFlightIds(hits.length?[routeFeature(hits[0])]:[]);if(ids.length)clickFlight(ids);});
  popup=new window.maplibregl.Popup({closeButton:false,closeOnClick:false,offset:9});
  const show=e=>{const f=e.features?.[0];if(!f)return;const c=f.geometry.coordinates.slice();while(Math.abs(e.lngLat.lng-c[0])>180)c[0]+=e.lngLat.lng>c[0]?360:-360;const node=document.createElement('div');const title=document.createElement('strong');title.textContent=f.properties.code;node.append(title,document.createElement('br'),document.createTextNode(f.properties.name||''),document.createElement('br'),document.createTextNode(`${f.properties.visits} mapped endpoints`));popup.setLngLat(c).setDOMContent(node).addTo(map);};
- map.on('mouseenter','logbook-airports',()=>{map.getCanvas().style.cursor='pointer';});map.on('mousemove','logbook-airports',show);map.on('click','logbook-airports',show);map.on('mouseleave','logbook-airports',()=>{map.getCanvas().style.cursor='';popup.remove();});
+ map.on('mouseenter','logbook-airports',()=>{map.getCanvas().style.cursor='pointer';});map.on('mousemove','logbook-airports',show);map.on('click','logbook-airports',e=>{if(!clickAirport)show(e);});map.on('mouseleave','logbook-airports',()=>{map.getCanvas().style.cursor='';popup.remove();});
 }
 function render(rows,classic,replay=null,options={}){
- tracking=detail?null:replay;clickFlight=options.onFlight||null;highlight=!detail&&options.highlight!==false;const identity=options.dataset;const changed=!identity||!lastInput||lastInput.identity!==identity||lastInput.length!==rows.length||lastInput.highlight!==highlight;latestRows=rows;if(changed){latest=mapData(rows,highlight);lastInput={identity,length:rows.length,highlight};}labels=$('majorLabels').checked;
+ tracking=detail?null:replay;clickFlight=options.onFlight||null;clickAirport=detail?null:options.onAirport||null;highlight=!detail&&options.highlight!==false;const identity=options.dataset;const changed=!identity||!lastInput||lastInput.identity!==identity||lastInput.length!==rows.length||lastInput.highlight!==highlight||lastInput.airport!==options.airportFilter;latestRows=rows;if(changed){latest=mapData(rows,highlight);lastInput={identity,length:rows.length,highlight,airport:options.airportFilter};}labels=$('majorLabels').checked;
  const requested=$('basemap').value;
- if(requested==='classic'||failedMode===requested){if(mode!=='classic')return displayClassic(requested==='classic'?'':'Vector map unavailable · classic fallback. Select another style or retry.',classic);return classic(rows,tracking,{highlight,onFlight:clickFlight,data:latest});}
+ if(requested==='classic'||failedMode===requested){if(mode!=='classic')return displayClassic(requested==='classic'?'':'Vector map unavailable · classic fallback. Select another style or retry.',classic);return classic(rows,tracking,{highlight,onFlight:clickFlight,onAirport:clickAirport,data:latest});}
  if(mode===requested&&map){if(ready){map.resize();setLabels();if(changed)sync();followReplay();}return Promise.resolve();}
  cameraState();destroy();mode=requested;$('vectorMapKey').classList?.toggle('light',requested==='light');$('mapVector').hidden=false;$('mapClassic').hidden=true;$('majorLabels').disabled=false;$('vectorMapKey').hidden=false;
  if(!window.maplibregl){failedMode=requested;return displayClassic('MapLibre unavailable · classic fallback. Use Retry map to reconnect.',classic);}
@@ -178,7 +187,7 @@ function render(rows,classic,replay=null,options={}){
 function retry(){failedMode=null;cameraState();destroy();mode=null;}
 function reset(){camera=null;tracking=null;followKey=null;if(mode==='classic'){if(window.Plotly&&$('mapClassic').data)window.Plotly.relayout($('mapClassic'),{'geo.projection.scale':1,'geo.center.lat':0,'geo.center.lon':0,'geo.projection.rotation.lon':0,'geo.projection.rotation.lat':0});}else resetCamera();}
 
-return {render,retry,reset,dispose(){destroy();camera=null;mode=null;failedMode=null;lastInput=null;latestRows=[];latest=mapData([]);tracking=null;clickFlight=null;}};
+return {render,retry,reset,dispose(){destroy();camera=null;mode=null;failedMode=null;lastInput=null;latestRows=[];latest=mapData([]);tracking=null;clickFlight=null;clickAirport=null;}};
 }
 const mainMap=createFlightMapController();
 export const renderFlightMap=mainMap.render, retryFlightMap=mainMap.retry, resetFlightMap=mainMap.reset;

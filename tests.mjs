@@ -142,7 +142,7 @@ if(process.argv[3]){const oldReport=parseReport(fs.readFileSync(process.argv[3],
 console.log('PASS: 12,542 static identifiers, coordinate validation, relative fetch, HTTP failure, imported-coordinate precedence, valid route preservation, actual diversion destination, unmapped recovery, unknown identifier handling and 82 historical route repairs (when old report supplied).');
 
 // Vector map geometry and state-machine checks (MapLibre API test double).
-const {splitRoute,mapData,labelKind,renderFlightMap,retryFlightMap,resetFlightMap,replayWindow,replayBounds,routeThickness,routeKey,clickedFlightIds,cameraOutsideTolerance,createFlightMapController}=await import('./flight-map.js');
+const {splitRoute,mapData,filterMapRows,labelKind,renderFlightMap,retryFlightMap,resetFlightMap,replayWindow,replayBounds,routeThickness,routeKey,clickedFlightIds,cameraOutsideTolerance,createFlightMapController}=await import('./flight-map.js');
 assert.deepEqual(splitRoute([10,20],[170,-170]),[[[170,10],[180,15]],[[-180,15],[-170,20]]]);
 assert.deepEqual(splitRoute([10,20],[-170,170]),[[[-170,10],[-180,15]],[[180,15],[170,20]]]);
 assert.deepEqual(splitRoute([0,1,NaN,3,4],[1,2,3,4,5]),[[[1,0],[2,1]],[[4,3],[5,4]]]);
@@ -170,6 +170,7 @@ assert.deepEqual(mapData([frameFlights[0],{mappable:false}]).recent.features,map
 // Reverse directions share the same route and sum count; selection contains IDs.
 const pairRows=[{...frameFlights[0],id:'out',visit_departure_icao:'EGLL',visit_arrival_icao:'EHAM'},{...frameFlights[1],id:'back',visit_departure_icao:'EHAM',visit_arrival_icao:'EGLL'},{...frameFlights[2],id:'unmapped',mappable:false,visit_departure_icao:'EGLL',visit_arrival_icao:'EHAM'}];
 assert.equal(routeThickness(1),1);assert.equal(routeThickness(2),2);assert.equal(routeThickness(4),3);assert.equal(routeThickness(8),4);
+assert.equal(filterMapRows(pairRows,null),pairRows);assert.deepEqual(filterMapRows(pairRows,' egll ').map(f=>f.id),['out','back','unmapped']);assert.equal(filterMapRows(pairRows,'KJFK').length,0);
 const pairMap=mapData(pairRows,false);assert.equal(pairMap.routes.features.length,1);assert.equal(pairMap.routes.features[0].properties.count,3);assert.equal(pairMap.recent.features.length,0);assert.deepEqual(clickedFlightIds(pairMap.routes.features),['out','back','unmapped']);
 const prev={center:{lng:179,lat:0},zoom:3},size={width:800,height:500};
 assert.equal(cameraOutsideTolerance(prev,{center:{lng:-179,lat:0},zoom:3.1},size,.35,12),false);
@@ -207,7 +208,7 @@ class FakeMap{
  addControl(){} once(event,cb){this.events[event]=cb;} on(event,...rest){this.events[event+':'+(rest.length>1?rest[0]:'')]=rest.at(-1);}
  getStyle(){return {layers:[{id:'place_city',type:'symbol','source-layer':'place'},{id:'poi',type:'symbol','source-layer':'poi'},{id:'building',type:'fill'}]};}
  setLayoutProperty(id,key,value){this.visibility[id]=value;} addSource(id,s){this.sources[id]={data:s.data,setData(data){this.data=data;}};} getSource(id){return this.sources[id];} addLayer(l){this.layers.push(l);}
- getCenter(){return {lng:12,lat:45};}getZoom(){return 4;}resize(){}fitBounds(bounds,options){this.fitted=true;this.fits??=[];this.fits.push({bounds,options});}stop(){this.stopped=true;}remove(){this.removed=true;}isStyleLoaded(){return true;}
+ setFilter(id,value){this.filters??={};this.filters[id]=value;}getCanvas(){return this.canvas??={style:{}};}getCenter(){return {lng:12,lat:45};}getZoom(){return 4;}resize(){}fitBounds(bounds,options){this.fitted=true;this.fits??=[];this.fits.push({bounds,options});}stop(){this.stopped=true;}remove(){this.removed=true;}isStyleLoaded(){return true;}
 }
 class FakePopup{remove(){} }
 globalThis.window={maplibregl:{Map:FakeMap,NavigationControl:class{},ScaleControl:class{},Popup:FakePopup}};
@@ -225,6 +226,19 @@ assert.equal(instance.sources['logbook-routes'].data.features.length,10);assert.
 assert.equal(activeMap.targetOptions.maxZoom,8);assert.equal(instance.layers.find(l=>l.id==='logbook-recent').paint['line-width'],5);
 activeMap.events['click:']({point:{x:1,y:1}});assert.deepEqual(picked,['out','back','unmapped']);
 assert.equal(activeMap.eases.length,1);
+let airportPicked=null;
+const hoveredRoute=pairMap.routes.features[0],airportFeature={properties:{code:'EGLL'}};
+activeMap.queryRenderedFeatures=(point,{layers})=>layers[0]==='logbook-airports'?(point.marker?[airportFeature]:[]):[hoveredRoute];
+await renderFlightMap(pairRows,classic,null,{dataset:pairRows,onFlight:ids=>picked=ids,onAirport:code=>airportPicked=code,airportFilter:'EGLL'});
+picked=[];activeMap.events['mousemove:']({point:{}});assert.deepEqual(activeMap.filters['logbook-route-hover'],['==',['get','routeKey'],hoveredRoute.properties.routeKey]);
+activeMap.events['click:']({point:{marker:true}});assert.equal(airportPicked,'EGLL');assert.deepEqual(picked,[]);
+activeMap.events['mousemove:']({point:{marker:true}});assert.deepEqual(activeMap.filters['logbook-route-hover'],['==',['get','routeKey'],'']);
+activeMap.events['click:']({point:{}});assert.deepEqual(picked,['out','back','unmapped']);
+activeMap.events['mousemove:']({point:{}});activeMap.events['mouseout:']();assert.deepEqual(activeMap.filters['logbook-route-hover'],['==',['get','routeKey'],'']);
+const alternate=[{...pairRows[0],id:'alternate',visit_departure_icao:'KJFK',visit_arrival_icao:'KLAX'}],dataset=[...pairRows,...alternate];
+await renderFlightMap(pairRows.slice(0,1),classic,tracked,{dataset,airportFilter:'EGLL'});
+await renderFlightMap(alternate,classic,tracked,{dataset,airportFilter:'KJFK'});assert.deepEqual(clickedFlightIds(activeMap.sources['logbook-routes'].data.features),['alternate']);
+await renderFlightMap(frameFlights.slice(0,10),classic,tracked);activeMap.eases.length=1;
 await renderFlightMap(frameFlights.slice(0,11),classic,{...tracked,position:11},{highlight:false});assert.equal(activeMap.eases.length,1);assert.equal(activeMap.sources['logbook-recent'].data.features.length,0);
 await renderFlightMap(frameFlights.slice(0,11),classic,{...tracked,position:11,panTolerance:0});assert.equal(activeMap.eases.length,2);
 await renderFlightMap(frameFlights.slice(0,11),classic);assert.ok(instance.stopped);
@@ -236,13 +250,19 @@ assert.equal(instance.sources['logbook-routes'].data.features.length,1);assert.e
 delete globalThis.window;delete globalThis.document;
 console.log('PASS: vector map 1,260 flights grouped into connections and 2,520 mapped endpoints, date-line splitting both directions, polar bounds, label suppression, animation updates, style switching, camera retention, reset, classic fallback, latest-leg highlight and speed-dependent replay camera framing (mocked MapLibre API).');
 
-const {classicMap}=await import('./plots.js');
-const classicElement={on(name,callback){this[name]=callback;}};let classicTraces,classicSelected=[];
+const {classicMap,landingTrendPlot}=await import('./plots.js');
+const classicElement={on(name,callback){this[name]=callback;}};let classicTraces,classicLayout,classicSelected=[],classicAirport,classicRestyle;
 globalThis.document={getElementById:()=>classicElement};
-globalThis.Plotly={react:async(el,traces)=>{assert.equal(el,classicElement);classicTraces=traces;}};
+globalThis.Plotly={react:async(el,traces,layout)=>{assert.equal(el,classicElement);classicTraces=traces;classicLayout=layout;},restyle:(el,updates,indices)=>{classicRestyle={updates,indices};}};
 await classicMap(pairRows,null,{highlight:false,onFlight:ids=>classicSelected=ids});
 assert.equal(classicTraces[0].line.width,routeThickness(3));assert.equal(classicTraces.some(t=>t.name==='Latest flight'),false);
 classicElement.plotly_click({points:[{customdata:classicTraces[0].customdata[0]}]});assert.deepEqual(classicSelected,['out','back','unmapped']);
+await classicMap(pairRows,null,{highlight:false,onFlight:ids=>classicSelected=ids,onAirport:code=>classicAirport=code});
+classicSelected=[];classicElement.plotly_click({points:[{customdata:{airport:'EGLL'}},{customdata:classicTraces[0].customdata[0]}]});assert.equal(classicAirport,'EGLL');assert.deepEqual(classicSelected,[]);
+classicElement.plotly_hover({points:[{customdata:classicTraces[0].customdata[0]}]});assert.ok(classicRestyle.updates.lat[0].length>0);classicElement.plotly_unhover();assert.deepEqual(classicRestyle.updates.lat,[[]]);
+await landingTrendPlot({x:[1,2,3],rates:[-400,-100,5],average:[-400,-250,-165],counts:[1,2,3]},50,true);
+assert.deepEqual(classicLayout.yaxis.range,[-300,0]);assert.equal(classicLayout.yaxis.title,'Landing rate (FPM)');assert.deepEqual(classicTraces[0].y,[-400,-100,5]);assert.match(classicTraces[1].hovertemplate,/FPM/);
+console.log('PASS: airport filter, marker priority, hover highlight and clear, equal-size filter cache, classic hover/click and default FPM axis without clipping source data.');
 // Pie clicks retain raw category keys, update callbacks without attaching
 // another listener, and do not affect the airport analytics pies.
 const {pie}=await import('./plots.js');
