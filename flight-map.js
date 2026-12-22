@@ -25,20 +25,21 @@ export function splitRoute(lats=[],lons=[]){
 // One feature per unordered airport pair: the count includes all flights
 // connecting that pair, whilst the first mapped geometry represents the route.
 export const routeThickness=n=>1+Math.log2(Math.max(1,n));
+const airportCode=v=>String(v||'').trim().toUpperCase();
 export function routeKey(f,index=0){
- const a=String(f.visit_departure_icao||'').trim().toUpperCase(),b=String(f.visit_arrival_icao||'').trim().toUpperCase();
+ const a=airportCode(f.visit_departure_icao),b=airportCode(f.visit_arrival_icao);
  return a&&b?JSON.stringify([a,b].sort()):JSON.stringify(['unresolved',f.id??index]);
 }
 const geometryCache=new WeakMap();
 function routeGeometry(f){let result=geometryCache.get(f);if(!result){result=splitRoute(f.route_lats,f.route_lons);geometryCache.set(f,result);}return result;}
 export function filterMapRows(rows,airport){
- const code=String(airport||'').trim().toUpperCase();
- return code?rows.filter(f=>[f.visit_departure_icao,f.visit_arrival_icao].some(v=>String(v||'').trim().toUpperCase()===code)):rows;
+ const code=airportCode(airport);
+ return code?rows.filter(f=>[f.visit_departure_icao,f.visit_arrival_icao].some(v=>airportCode(v)===code)):rows;
 }
 export function mapData(rows,highlight=true){
  const groups=new Map(),points=new Map();let recent=[];
  for(const [index,f] of rows.entries()){
-  const key=routeKey(f,index),group=groups.get(key)||{count:0,ids:[],lines:null};
+  const key=routeKey(f,index),group=groups.get(key)||{count:0,ids:[],lines:null,departure:airportCode(f.visit_departure_icao),arrival:airportCode(f.visit_arrival_icao)};
   group.count++;if(f.id!=null)group.ids.push(String(f.id));groups.set(key,group);
   if(!f.mappable)continue;
   const lines=routeGeometry(f);
@@ -49,10 +50,14 @@ export function mapData(rows,highlight=true){
    p.visits++;points.set(key,p);
   }
  }
- const routes=[...groups].filter(([,g])=>g.lines).map(([key,g])=>feature('MultiLineString',g.lines,{routeKey:key,count:g.count,thickness:routeThickness(g.count),flightIds:JSON.stringify(g.ids)}));
+ const routes=[...groups].filter(([,g])=>g.lines).map(([key,g])=>feature('MultiLineString',g.lines,{routeKey:key,departure:g.departure,arrival:g.arrival,count:g.count,thickness:routeThickness(g.count),flightIds:JSON.stringify(g.ids)}));
  return {routes:fc(routes),recent:fc(recent),airports:fc([...points.values()].map(p=>feature('Point',[p.lon,clampLat(p.lat)],{code:p.code,name:p.name,visits:p.visits})))};
 }
 // MapLibre properties are serialized strings so feature queries survive workers.
+export function routeTouchesAirport(route,airport){
+ const code=airportCode(airport);
+ return !!code&&(route.properties.departure===code||route.properties.arrival===code);
+}
 export function clickedFlightIds(features){
  const ids=new Set();for(const f of features||[]){try{for(const id of JSON.parse(f.properties?.flightIds||'[]'))ids.add(String(id));}catch{}}return [...ids];
 }
@@ -115,15 +120,22 @@ export function declutterBasemap(map){
  return major;
 }
 export function createFlightMapController(ids={},detail=false){
-let map=null,mode=null,ready=false,latest=mapData([]),latestRows=[],generation=0,timeout=null,labels=true,camera=null,major=[],popup=null,failedMode=null,appliedLabels=null,tracking=null,followKey=null,commandedCamera=null,clickFlight=null,clickAirport=null,hoverKey=null,highlight=true,lastInput=null;
+let map=null,mode=null,ready=false,latest=mapData([]),latestRows=[],generation=0,timeout=null,labels=true,camera=null,major=[],popup=null,failedMode=null,appliedLabels=null,tracking=null,followKey=null,commandedCamera=null,clickFlight=null,clickAirport=null,hoverKey=null,hoverAirport=null,highlight=true,lastInput=null;
 const $=id=>document.getElementById(ids[id]||id);
 function status(s){$('basemapStatus').textContent=s;}
 function resetCamera(){followKey=null;commandedCamera=null;if(map&&ready){const bounds=detail?replayBounds(latestRows,map.getCenter().lng):null;map.fitBounds(bounds||[[-179,-65],[179,80]],{padding:24,maxZoom:detail?8:16,duration:0});}}
-function destroy(){generation++;clearTimeout(timeout);if(popup){popup.remove();popup=null;}if(map){map.remove();map=null;}ready=false;hoverKey=null;major=[];appliedLabels=null;followKey=null;commandedCamera=null;}
+function destroy(){generation++;clearTimeout(timeout);if(popup){popup.remove();popup=null;}if(map){map.remove();map=null;}ready=false;hoverKey=null;hoverAirport=null;major=[];appliedLabels=null;followKey=null;commandedCamera=null;}
 function cameraState(){if(map&&ready){const c=map.getCenter();camera={center:[c.lng,c.lat],zoom:map.getZoom()};}}
 function displayClassic(reason,classic){destroy();mode='classic';$('mapVector').hidden=true;$('mapClassic').hidden=false;$('majorLabels').disabled=true;$('vectorMapKey').hidden=true;status(reason||'');return classic(latestRows,tracking,{highlight,onFlight:clickFlight,onAirport:clickAirport,data:latest});}
-function setHover(key=null){if(detail||hoverKey===key||!map)return;hoverKey=key;map.setFilter('logbook-route-hover',['==',['get','routeKey'],key??'']);}
-function sync(){if(!ready||!map)return;setHover();if(popup)popup.remove();for(const [id,data] of Object.entries(latest)){const source=map.getSource('logbook-'+id);if(source)source.setData(data);}}
+function setHover(key=null,airport=null){
+ const code=airport?airportCode(airport):null;
+ if(detail||(hoverKey===key&&hoverAirport===code)||!map)return;
+ hoverKey=key;hoverAirport=code;
+ // The existing overlay shares the route source; a filter highlights every
+ // connected route without duplicating geometry or rebuilding the map.
+ map.setFilter('logbook-route-hover',code?['any',['==',['get','departure'],code],['==',['get','arrival'],code]]:['==',['get','routeKey'],key??'']);
+}
+function sync(){if(!ready||!map)return;if(hoverAirport?!latest.airports.features.some(f=>airportCode(f.properties.code)===hoverAirport):hoverKey&&!latest.routes.features.some(f=>f.properties.routeKey===hoverKey))setHover();if(popup)popup.remove();for(const [id,data] of Object.entries(latest)){const source=map.getSource('logbook-'+id);if(source)source.setData(data);}}
 function followReplay(){
  if(!ready||!map||!tracking){if(followKey!==null)map?.stop?.();followKey=null;commandedCamera=null;return;}
  const frame=filterMapRows(replayWindow(tracking.rows,tracking.position,tracking.speed,tracking.back,tracking.ahead),tracking.airport);
@@ -154,7 +166,7 @@ function overlay(){
  const atAirport=e=>clickAirport?map.queryRenderedFeatures(e.point,{layers:['logbook-airports']}).find(f=>f.properties?.code&&f.properties.code!=='Unknown'):null;
  const atRoute=e=>map.queryRenderedFeatures(e.point,{layers:['logbook-route-hit','logbook-recent']});
  const routeFeature=f=>latest.routes.features.find(r=>r.properties.routeKey===f.properties?.routeKey)||f;
- map.on('mousemove',e=>{const airport=atAirport(e),route=airport?null:atRoute(e)[0];setHover(route?.properties?.routeKey??null);map.getCanvas().style.cursor=airport||route?'pointer':'';});
+ map.on('mousemove',e=>{const airport=atAirport(e),route=airport?null:atRoute(e)[0];setHover(route?.properties?.routeKey??null,airport?.properties?.code??null);map.getCanvas().style.cursor=airport||route?'pointer':'';});
  map.on('mouseout',()=>{setHover();map.getCanvas().style.cursor='';});
  map.on('click',e=>{if(!map.queryRenderedFeatures)return;const airport=atAirport(e);if(airport){popup?.remove();clickAirport(airport.properties.code);return;}if(!clickFlight)return;const hits=atRoute(e);const ids=clickedFlightIds(hits.length?[routeFeature(hits[0])]:[]);if(ids.length)clickFlight(ids);});
  popup=new window.maplibregl.Popup({closeButton:false,closeOnClick:false,offset:9});

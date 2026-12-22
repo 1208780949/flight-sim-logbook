@@ -1,5 +1,5 @@
 import {renderPaywareMap,paywareMarkerSizes} from './payware-map.js';
-import {renderFlightMap,resetFlightMap,retryFlightMap,mapData,clickedFlightIds,createFlightMapController} from './flight-map.js';
+import {renderFlightMap,resetFlightMap,retryFlightMap,mapData,routeTouchesAirport,clickedFlightIds,createFlightMapController} from './flight-map.js';
 import {formatBlock} from './block-time.js';
 const $=id=>document.getElementById(id);
 const plotConfig={responsive:true,displaylogo:false}, base={paper_bgcolor:"#121c29",plot_bgcolor:"#121c29",font:{color:"#e5edf6",size:11},margin:{l:8,r:8,t:6,b:8},uirevision:"logbook"};
@@ -28,18 +28,19 @@ export async function classicMap(rows,tracking=null,options={},target='mapClassi
  const el=$(target);await Plotly.react(el,traces,{...base,uirevision:target,showlegend:true,legend:{orientation:'h'},geo:{projection:{type:'natural earth'},showland:true,showocean:true,showcountries:true,showlakes:true,landcolor:'#233348',oceancolor:'#0b1420',lakecolor:'#0b1420',countrycolor:'#43546b',coastlinecolor:'#52647b',bgcolor:'#121c29'}},plotConfig);
  let handler=classicHandlers.get(el);
  if(!handler){
-  handler={callback:null,airport:null,hoverIndex:null,hovered:null,routes:new Map()};classicHandlers.set(el,handler);
+  handler={callback:null,airport:null,hoverIndex:null,hovered:null,hoveredAirport:null,routes:new Map()};classicHandlers.set(el,handler);
   el.on?.('plotly_click',e=>{const airport=e.points?.find(p=>p.customdata?.airport&&p.customdata.airport!=='Unknown');if(airport&&handler.airport){handler.airport(airport.customdata.airport);return;}const ids=clickedFlightIds(e.points?.filter(p=>typeof p.customdata==='string').map(p=>({properties:{flightIds:p.customdata}})));if(ids.length)handler.callback?.(ids);});
-  const hover=key=>{
-   if(handler.hoverIndex===null||handler.hovered===key)return;
-   handler.hovered=key;const f=handler.routes.get(key),lat=[],lon=[];
-   if(f)for(const line of f.geometry.coordinates){for(const [x,y] of line){lat.push(y);lon.push(x);}lat.push(null);lon.push(null);}
-   Plotly.restyle(el,{lat:[lat],lon:[lon],customdata:[lat.map(()=>key)],'line.width':f?f.properties.thickness+3:4},[handler.hoverIndex]);
+  const hover=(key=null,airport=null)=>{
+   if(handler.hoverIndex===null||(handler.hovered===key&&handler.hoveredAirport===airport))return;
+   handler.hovered=key;handler.hoveredAirport=airport;
+   const routes=airport?[...handler.routes.values()].filter(f=>routeTouchesAirport(f,airport)):[handler.routes.get(key)].filter(Boolean),lat=[],lon=[],ids=[];
+   for(const f of routes)for(const line of f.geometry.coordinates){for(const [x,y] of line){lat.push(y);lon.push(x);ids.push(f.properties.flightIds);}lat.push(null);lon.push(null);ids.push(null);}
+   Plotly.restyle(el,{lat:[lat],lon:[lon],customdata:[ids],'line.width':airport?4:routes.length?routes[0].properties.thickness+3:4},[handler.hoverIndex]);
   };
-  el.on?.('plotly_hover',e=>hover(e.points?.find(p=>typeof p.customdata==='string')?.customdata??null));
+  el.on?.('plotly_hover',e=>{const airport=e.points?.find(p=>p.customdata?.airport&&p.customdata.airport!=='Unknown');if(airport&&handler.airport)hover(null,airport.customdata.airport);else hover(e.points?.find(p=>typeof p.customdata==='string')?.customdata??null);});
   el.on?.('plotly_unhover',()=>hover(null));
  }
- handler.callback=options.onFlight;handler.airport=options.onAirport;handler.hoverIndex=hoverIndex;handler.hovered=null;handler.routes=routesByIds;
+ handler.callback=options.onFlight;handler.airport=options.onAirport;handler.hoverIndex=hoverIndex;handler.hovered=null;handler.hoveredAirport=null;handler.routes=routesByIds;
 }
 function mapPlot(rows,replay=null,options={}){return renderFlightMap(rows,classicMap,replay,options);}
 const detailMap=createFlightMapController({mapVector:'detailMapVector',mapClassic:'detailMapClassic',basemapStatus:'detailMapStatus',basemap:'detailBasemap',majorLabels:'detailLabels',vectorMapKey:'detailMapKey'},true);

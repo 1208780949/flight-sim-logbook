@@ -1,12 +1,17 @@
-# Flight Sim Logbook v1.24
+# Flight Sim Logbook v1.25
 
-## Upgrade from v1.23
+## Upgrade from v1.24
 
 1. Export a JSON backup from your current website.
-2. Extract the v1.24 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
+2. Extract the v1.25 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
 3. Commit, let GitHub Pages redeploy and hard refresh (Ctrl+F5). Sign in and open Aircraft Analytics.
 
 No database migration, rules changes, new Firestore collection, reimport, or file deletions are needed. All existing data is retained. Payware purchases are saved under `meta.payware` in the existing owner-only metadata document, included in JSON backup exports and protected by transactional stale-record checks. Adding, editing or deleting a purchase normally costs one document read and at most one write. Calculations use the complete locally loaded logbook; no separate costs are stored on flight records. No extra Firestore operations are needed for maps, filters, recalculations or toggling costs.
+
+## v1.25 — Airport hover highlighting
+
+- Hover over an airport in the main Aircraft Analytics map to highlight all currently displayed routes to and from that airport in turquoise. Move away to restore the usual route colours. Hovering does not filter the map or modify playback position, data or charts. Clicking an airport still filters its routes, and clicking a route still lists its flight entries.
+- Supported in both dark/light vector maps and the classic map. Regression tests cover multiple connected routes, both directions, unrelated routes, switching hover targets and clearing the highlight. Live rendering has not been verified.
 
 ## v1.24 — Airport map filtering and landing chart
 
