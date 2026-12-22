@@ -1,12 +1,18 @@
-# Flight Sim Logbook v1.25
+# Flight Sim Logbook v1.26
 
-## Upgrade from v1.24
+## Upgrade from v1.25
 
 1. Export a JSON backup from your current website.
-2. Extract the v1.25 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
+2. Extract the v1.26 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
 3. Commit, let GitHub Pages redeploy and hard refresh (Ctrl+F5). Sign in and open Aircraft Analytics.
 
 No database migration, rules changes, new Firestore collection, reimport, or file deletions are needed. All existing data is retained. Payware purchases are saved under `meta.payware` in the existing owner-only metadata document, included in JSON backup exports and protected by transactional stale-record checks. Adding, editing or deleting a purchase normally costs one document read and at most one write. Calculations use the complete locally loaded logbook; no separate costs are stored on flight records. No extra Firestore operations are needed for maps, filters, recalculations or toggling costs.
+
+## v1.26 — Continent visits
+
+- Airport Analytics now shows a third pie chart, **Continent visits**, alongside the existing airport and country charts. It uses the same departure/actual-arrival counts (including two visits for same-airport flights), aggregated by country or territory. Unknown continents are retained as their own slice rather than dropped.
+- The classification uses the [UN M49 statistical regions](https://unstats.un.org/unsd/methodology/m49/overview/), with Central America and Caribbean grouped within North America, South America separate, and Kosovo/Taiwan explicitly mapped. Transcontinental countries are assigned their country-level region (e.g. Russia to Europe, Turkey to Asia); this is not a coordinate-based continent boundary test.
+- All calculations use the already loaded logbook and airport database. No additional Firestore reads or stored fields.
 
 ## v1.25 — Airport hover highlighting
 

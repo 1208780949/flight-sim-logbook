@@ -65,3 +65,6 @@ button.danger{color:#fca5a5;border-color:#74434b}button.danger:hover:not(:disabl
 .clickable-pie .slice{cursor:pointer}
 
 @media(min-width:1001px){.detail-groups{grid-template-columns:repeat(auto-fit,minmax(270px,1fr))}}
+
+/* Airport, country and continent visit charts are aligned on wide displays. */
+@media(min-width:1200px){.airport-chart-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
