@@ -1,12 +1,18 @@
-# Flight Sim Logbook v1.28
+# Flight Sim Logbook v1.29
 
-## Upgrade from v1.27
+## Upgrade from v1.28
 
 1. Export a JSON backup from your current website.
-2. Extract the v1.28 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
+2. Extract the v1.29 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
 3. Commit, let GitHub Pages redeploy and hard refresh (Ctrl+F5). Sign in and open Aircraft Analytics.
 
 No database migration, rules changes, new Firestore collection, reimport, or file deletions are needed. All existing data is retained. Payware purchases are saved under `meta.payware` in the existing owner-only metadata document, included in JSON backup exports and protected by transactional stale-record checks. Adding, editing or deleting a purchase normally costs one document read and at most one write. Calculations use the complete locally loaded logbook; no separate costs are stored on flight records. No extra Firestore operations are needed for maps, filters, recalculations or toggling costs.
+
+## v1.29 — Zoomable pie charts
+
+- All six pie charts (aircraft type, family, airline, airport, country and continent) have independent zoom out/in/reset controls, from 1× to 32×. Ctrl + mouse wheel (Command + wheel on macOS) zooms around the pointer. Scroll the viewport to pan, or Shift-drag / middle-button drag. Reset restores the original fit.
+- The pie layout is rendered at the larger pixel size rather than visually scaling an existing image. Plotly remeasures inside labels, showing more as wedges have space for the minimum font size. Extremely narrow slices may still be too small to label even at maximum zoom. Hover values and percentages, slice click actions and chart data are unchanged. Zoom is retained through chart redraws and replay.
+- No database changes or additional reads.
 
 ## v1.28 — Clickable landing-rate points
 

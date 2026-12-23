@@ -315,6 +315,30 @@ await pie('countryPie',new Map([['GB',3],['US',5],['UNKNOWN',1]]),true,id=>selec
 assert.deepEqual(pieTrace.labels,['United States','United Kingdom','Unknown country']);pieElements.get('countryPie').listeners[0][1]({points:[{label:'United Kingdom',pointNumber:1}]});assert.deepEqual(selected.at(-1),['country','GB']);
 pieElements.get('countryPie').listeners[0][1]({points:[{label:'Unknown country'}]});assert.deepEqual(selected.at(-1),['country','UNKNOWN']);
 
+// Zoom uses a larger real chart layout, not a scaled image. Independent
+// controls, cursor anchoring, limits and data redraws preserve slice clicks.
+const {renderZoomablePie,pieZoomDimensions,pieZoomAnchor,PIE_ZOOM_LEVELS}=await import('./pie-zoom.js');
+assert.deepEqual(pieZoomDimensions(400,300,4),{width:1600,height:1200});assert.equal(pieZoomAnchor(100,80,400,800),280);
+function makeZoomPie(){
+ const eventTarget=()=>({events:{},addEventListener(name,fn){this.events[name]=fn;}});
+ const buttons=['out','in','reset'].map(key=>({...eventTarget(),dataset:{pieZoom:key},disabled:false}));
+ const label={textContent:''},group={querySelectorAll:()=>buttons,querySelector:()=>label};
+ const viewport={...eventTarget(),offsetWidth:400,offsetHeight:300,clientWidth:400,clientHeight:300,scrollLeft:0,scrollTop:0,closest:()=>group,getBoundingClientRect:()=>({left:10,top:20}),classList:{add(){},remove(){}}};
+ const el={style:{},closest:()=>viewport};
+ return {el,buttons:Object.fromEntries(buttons.map(b=>[b.dataset.pieZoom,b])),viewport,label};
+}
+const zoom1=makeZoomPie(),zoom2=makeZoomPie(),zoomLayouts=new Map();
+globalThis.Plotly={react:async(el,traces,layout)=>zoomLayouts.set(el,layout)};
+const zRender=z=>renderZoomablePie(z.el,[{type:'pie'}],{uniformtext:{minsize:10,mode:'hide'}},{});
+await zRender(zoom1);await zRender(zoom2);assert.equal(zoom1.label.textContent,'1×');assert.equal(zoom1.buttons.out.disabled,true);
+zoom1.buttons.in.events.click();await zRender(zoom1);assert.equal(zoom1.label.textContent,'1.5×');assert.deepEqual([zoomLayouts.get(zoom1.el).width,zoomLayouts.get(zoom1.el).height],[600,450]);assert.equal(zoom1.viewport.scrollLeft,100);assert.equal(zoom2.label.textContent,'1×');
+let prevented=false;zoom1.viewport.events.wheel({ctrlKey:true,deltaY:-1,clientX:60,clientY:70,preventDefault(){prevented=true;}});await zRender(zoom1);assert.equal(prevented,true);assert.equal(zoom1.label.textContent,'2×');assert.equal(zoom1.viewport.scrollLeft,150);
+assert.equal(zoomLayouts.get(zoom1.el).uniformtext.minsize,10);
+for(let i=0;i<20;i++)zoom1.buttons.in.events.click();
+await zRender(zoom1);assert.equal(zoom1.label.textContent,PIE_ZOOM_LEVELS.at(-1)+'×');assert.equal(zoom1.buttons.in.disabled,true);
+zoom1.buttons.reset.events.click();await zRender(zoom1);assert.equal(zoom1.label.textContent,'1×');assert.equal(zoomLayouts.get(zoom1.el).width,400);
+await zRender(zoom1);assert.equal(zoom1.label.textContent,'1×');
+console.log('PASS: real pie layout enlargement, independent zoom controls, anchor, limits, reset and redraw persistence.');
 delete globalThis.Plotly;delete globalThis.document;
 console.log('PASS: classic route widths, route selection, five detail kinds, exact category counts and replay-safe pie selection.');
 // Pagination boundaries and sliding numbered windows.

@@ -68,3 +68,8 @@ button.danger{color:#fca5a5;border-color:#74434b}button.danger:hover:not(:disabl
 
 /* Airport, country and continent visit charts are aligned on wide displays. */
 @media(min-width:1200px){.airport-chart-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Pie charts use a fixed viewport around a genuinely enlarged Plotly SVG. */
+.pie-zoom{min-width:0}.pie-zoom-toolbar{display:flex;justify-content:center;align-items:center;gap:6px;margin:6px 0 2px}.pie-zoom-toolbar button{padding:4px 9px;font-size:12px;line-height:1.25}.pie-zoom-toolbar span{min-width:36px;text-align:center;font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.pie-viewport{width:100%;height:310px;overflow:auto;position:relative;min-width:0}.pie-viewport.airport-pie-viewport{height:440px}.pie-viewport>.pie{width:100%;height:100%;max-width:none}.pie-viewport:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.pie-viewport.pie-panning,.pie-viewport.pie-panning *{cursor:grabbing!important}
+@media(max-width:600px){.pie-viewport:not(.airport-pie-viewport){height:300px}}
