@@ -57,10 +57,22 @@ export function cumulativePlot(id,series,position){
  // Stable axes prevent the chart jumping while the history plays. Legend selections survive updates.
  return Plotly.react($(id),traces,{...chartLayout,margin:{l:72,r:20,t:12,b:58},legend:{orientation:'v',x:1.02,y:1},xaxis:{...chartLayout.xaxis,range:[0,Math.max(1,series.x.length-1)]},yaxis:{...chartLayout.yaxis,title:'Cumulative block hours',range:[0,Math.max(1,...series.groups.map(g=>g.total/3600))*1.04]},annotations:series.groups.length?[]:emptyNote('No flights')},plotConfig);
 }
-export function landingTrendPlot(series,window,show){
- const traces=[{type:'scattergl',mode:'markers',name:'Recorded landing rate',x:series.x,y:series.rates,marker:{size:5,color:'#60a5fa',opacity:.65},hovertemplate:'Flight %{x}<br>Landing rate %{y:.2f} FPM<extra></extra>'}];
+const landingHandlers=new WeakMap();
+export async function landingTrendPlot(series,window,show,onSelect=null){
+ const traces=[{type:'scattergl',mode:'markers',name:'Recorded landing rate',x:series.x,y:series.rates,customdata:series.ids,marker:{size:5,color:'#60a5fa',opacity:.65},hovertemplate:'Flight %{x}<br>Landing rate %{y:.2f} FPM'+(onSelect?'<br>Click for flight details':'')+'<extra></extra>'}];
  if(show)traces.push({type:'scatter',mode:'lines',name:`${window}-flight running average`,x:series.x,y:series.average,customdata:series.counts,line:{color:'#f4b96b',width:2},connectgaps:false,hovertemplate:'Flight %{x}<br>Average %{y:.2f} FPM<br>%{customdata} recorded rates in window<extra></extra>'});
- return Plotly.react($('landingTrend'),traces,{...chartLayout,yaxis:{...chartLayout.yaxis,title:'Landing rate (FPM)',range:[-300,0],autorange:false},annotations:series.rates.some(v=>v!==null)?[]:emptyNote('No recorded landing rates')},plotConfig);
+ const el=$('landingTrend');await Plotly.react(el,traces,{...chartLayout,yaxis:{...chartLayout.yaxis,title:'Landing rate (FPM)',range:[-300,0],autorange:false},annotations:series.rates.some(v=>v!==null)?[]:emptyNote('No recorded landing rates')},plotConfig);
+ // One listener per chart. The point carries the immutable flight ID; never
+ // infer a flight from its rate or ordinal, which can change after edits.
+ let state=landingHandlers.get(el);
+ if(!state&&onSelect){
+  state={callback:null};landingHandlers.set(el,state);
+  el.on?.('plotly_click',event=>{
+   const ids=new Set((event?.points||[]).filter(p=>p.curveNumber===0&&typeof p.customdata==='string'&&p.customdata).map(p=>p.customdata));
+   if(ids.size)state.callback?.([...ids]);
+  });
+ }
+ if(state)state.callback=onSelect;
 }
 export function landingBar(id,groups){
  const valid=groups.filter(g=>g.average!==null),labels=valid.map(g=>g.name);$(id).style.height=`${Math.max(310,valid.length*24+75)}px`;

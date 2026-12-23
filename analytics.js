@@ -2,13 +2,13 @@
 export const validRate=f=>Number.isFinite(f.landing_rate)&&f.landings>0;
 export function landingSeries(chronological,window=50){
  if(!Number.isSafeInteger(window)||window<1)throw Error('Running-average window must be a positive integer.');
- let sum=0,n=0;const x=[],rates=[],average=[],counts=[];
+ let sum=0,n=0;const x=[],rates=[],average=[],counts=[],ids=[];
  for(let i=0;i<chronological.length;i++){
-  const f=chronological[i],v=validRate(f)?f.landing_rate:null;x.push(i+1);rates.push(v);
+  const f=chronological[i],v=validRate(f)?f.landing_rate:null;x.push(i+1);rates.push(v);ids.push(v!==null&&f.id!=null?String(f.id):null);
   if(v!==null){sum+=v;n++;}if(i>=window){const old=chronological[i-window];if(validRate(old)){sum-=old.landing_rate;n--;}}
   average.push(n?sum/n:null);counts.push(n);
  }
- return {x,rates,average,counts};
+ return {x,rates,average,counts,ids};
 }
 export function landingGroups(rows,key){
  const groups=new Map();for(const f of rows){const name=f[key]||'UNKNOWN',r=groups.get(name)||{name,flights:0,rates:0,sum:0};r.flights++;if(validRate(f)){r.rates++;r.sum+=f.landing_rate;}groups.set(name,r);}

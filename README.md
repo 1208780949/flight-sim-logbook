@@ -1,12 +1,17 @@
-# Flight Sim Logbook v1.27
+# Flight Sim Logbook v1.28
 
-## Upgrade from v1.26
+## Upgrade from v1.27
 
 1. Export a JSON backup from your current website.
-2. Extract the v1.27 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
+2. Extract the v1.28 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
 3. Commit, let GitHub Pages redeploy and hard refresh (Ctrl+F5). Sign in and open Aircraft Analytics.
 
 No database migration, rules changes, new Firestore collection, reimport, or file deletions are needed. All existing data is retained. Payware purchases are saved under `meta.payware` in the existing owner-only metadata document, included in JSON backup exports and protected by transactional stale-record checks. Adding, editing or deleting a purchase normally costs one document read and at most one write. Calculations use the complete locally loaded logbook; no separate costs are stored on flight records. No extra Firestore operations are needed for maps, filters, recalculations or toggling costs.
+
+## v1.28 — Clickable landing-rate points
+
+- Clicking a recorded landing-rate dot opens the same flight-list dialog used by Aircraft Analytics route selection, with the matching logbook entry and Open entry button. Points carry the immutable flight ID, so missing rates, equal rates, edits and chronological reordering do not misidentify flights. The running-average line is informational and does not open flight entries. The FPM axis and default −300 to 0 range are unchanged.
+- All selection is local. No new database reads or writes are required.
 
 ## v1.27 — Track endpoint country inference and country details
 

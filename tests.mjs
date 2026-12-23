@@ -274,6 +274,26 @@ classicElement.plotly_hover({points:[{customdata:classicTraces[0].customdata[0]}
 classicElement.plotly_unhover();assert.deepEqual(classicRestyle.updates.lat,[[]]);
 await landingTrendPlot({x:[1,2,3],rates:[-400,-100,5],average:[-400,-250,-165],counts:[1,2,3]},50,true);
 assert.deepEqual(classicLayout.yaxis.range,[-300,0]);assert.equal(classicLayout.yaxis.title,'Landing rate (FPM)');assert.deepEqual(classicTraces[0].y,[-400,-100,5]);assert.match(classicTraces[1].hovertemplate,/FPM/);
+// Separate chart element; click handlers must survive redraws exactly once.
+const landingElement={listeners:[],on(name,callback){this.listeners.push([name,callback]);}};
+globalThis.document={getElementById:()=>landingElement};
+globalThis.Plotly={react:async(el,traces,layout)=>{assert.equal(el,landingElement);classicTraces=traces;classicLayout=layout;}};
+const {landingSeries:clickSeries}=await import('./analytics.js');
+const equalRates=[{id:'earlier',landing_rate:-100,landings:1},{id:'missing',landing_rate:null,landings:1},{id:'later',landing_rate:-100,landings:1},{id:'zero',landing_rate:0,landings:1},{id:'no-landing',landing_rate:-60,landings:0}];
+let landingClicks=[];
+await landingTrendPlot(clickSeries(equalRates,2),2,true,ids=>landingClicks.push(ids));
+assert.deepEqual(classicTraces[0].customdata,['earlier',null,'later','zero',null]);assert.match(classicTraces[0].hovertemplate,/Click for flight details/);
+assert.equal(landingElement.listeners.length,1);assert.equal(landingElement.listeners[0][0],'plotly_click');
+const landingClick=landingElement.listeners[0][1];
+landingClick({points:[{curveNumber:0,customdata:classicTraces[0].customdata[2]}]});assert.deepEqual(landingClicks,[['later']]);
+landingClick({points:[{curveNumber:1,customdata:2}]});landingClick({points:[{curveNumber:0,customdata:null}]});landingClick({points:[]});assert.equal(landingClicks.length,1);
+landingClick({points:[{curveNumber:0,customdata:'zero'},{curveNumber:0,customdata:'zero'}]});assert.deepEqual(landingClicks.at(-1),['zero']);
+await landingTrendPlot(clickSeries(equalRates.slice().reverse(),3),3,false,ids=>landingClicks.push(['redrawn',...ids]));
+assert.equal(landingElement.listeners.length,1);assert.equal(classicTraces.length,1);
+landingClick({points:[{curveNumber:0,customdata:classicTraces[0].customdata[2]}]});assert.deepEqual(landingClicks.at(-1),['redrawn','later']);
+await landingTrendPlot(clickSeries([],3),3,false);landingClick({points:[{curveNumber:0,customdata:'earlier'}]});assert.equal(landingClicks.length,3);
+console.log('PASS: clickable landing-rate points identify immutable flight IDs despite missing/equal rates, reorder, running-average toggles and redraws; average clicks ignored.');
+
 console.log('PASS: airport filter, marker priority, multi-route airport hover highlighting and clear, equal-size filter cache, classic hover/click and default FPM axis without clipping source data.');
 // Pie clicks retain raw category keys, update callbacks without attaching
 // another listener, and do not affect the airport analytics pies.
@@ -314,10 +334,10 @@ console.log('PASS: pagination windows, first/last boundaries, empty results, all
 {
 const {landingSeries,landingGroups,cumulativeBlock,countryVisits,continentVisits,continentName,countryCode,countryName,validRate}=await import('./analytics.js');
 const chronological=ordered(projected).reverse();
-const trend=landingSeries(chronological,50);assert.equal(trend.x.length,1260);assert.equal(trend.rates.filter(x=>x!==null).length,1122);
+const trend=landingSeries(chronological,50);assert.equal(trend.x.length,1260);assert.equal(trend.rates.filter(x=>x!==null).length,1122);assert.deepEqual(trend.ids,chronological.map(f=>validRate(f)?f.id:null));
 for(let i=0;i<chronological.length;i++){const w=chronological.slice(Math.max(0,i-49),i+1).filter(validRate);assert.equal(trend.counts[i],w.length);if(w.length)assert.ok(Math.abs(trend.average[i]-w.reduce((s,f)=>s+f.landing_rate,0)/w.length)<1e-9);else assert.equal(trend.average[i],null);}
 const sample=[{landing_rate:-100,landings:1},{landing_rate:null,landings:1},{landing_rate:0,landings:1},{landing_rate:300,landings:0},{landing_rate:40,landings:2}];
-assert.deepEqual(landingSeries(sample,2).rates,[-100,null,0,null,40]);assert.deepEqual(landingSeries(sample,2).average,[-100,-100,0,0,40]);assert.deepEqual(landingSeries([],50),{x:[],rates:[],average:[],counts:[]});assert.throws(()=>landingSeries(sample,0));
+assert.deepEqual(landingSeries(sample,2).rates,[-100,null,0,null,40]);assert.deepEqual(landingSeries(sample,2).average,[-100,-100,0,0,40]);assert.deepEqual(landingSeries([],50),{x:[],rates:[],average:[],counts:[],ids:[]});assert.throws(()=>landingSeries(sample,0));
 for(const [kind,key] of [['type','aircraft_icao'],['family','aircraft_family']]){const groups=landingGroups(chronological,key),history=cumulativeBlock(chronological,key);assert.equal(groups.reduce((n,g)=>n+g.flights,0),1260);assert.equal(groups.reduce((n,g)=>n+g.rates,0),1122);assert.equal(history.x.length,1261);assert.equal(history.groups.length,a[kind].size);for(const g of history.groups){assert.equal(g.seconds[0],0);assert.ok(Math.abs(g.total-a[kind].get(g.name).block)<1e-6);assert.ok(g.seconds.every((v,i)=>!i||v>=g.seconds[i-1]));}for(const cursor of [0,1,49,100,1259,1260])assert.ok(Math.abs(history.groups.reduce((n,g)=>n+g.seconds[cursor],0)-aggregate(chronological.slice(0,cursor)).block)<1e-6);for(const g of groups){const values=chronological.filter(f=>(f[key]||'UNKNOWN')===g.name&&validRate(f));assert.equal(g.rates,values.length);assert.equal(g.average,values.length?values.reduce((s,f)=>s+f.landing_rate,0)/values.length:null);}}
 const countries=countryVisits(a.airport,lookup);assert.equal([...countries.values()].reduce((n,v)=>n+v,0),a.visits);assert.equal(countryCode('KS'),'XK');assert.equal(countryName('XK'),'Kosovo');assert.equal(countryCode('ZZ'),'');assert.deepEqual([...countryVisits(new Map([['EGLL',2],['KJFK',1],['UNKNOWN',1]]),lookup)],[['GB',2],['US',1],['UNKNOWN',1]]);
 const continents=continentVisits(countries);
