@@ -1,12 +1,19 @@
-# Flight Sim Logbook v1.26
+# Flight Sim Logbook v1.27
 
-## Upgrade from v1.25
+## Upgrade from v1.26
 
 1. Export a JSON backup from your current website.
-2. Extract the v1.26 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
+2. Extract the v1.27 upgrade ZIP over your GitHub Pages repository, replacing changed files. Preserve your configured `firebase-config.js`.
 3. Commit, let GitHub Pages redeploy and hard refresh (Ctrl+F5). Sign in and open Aircraft Analytics.
 
 No database migration, rules changes, new Firestore collection, reimport, or file deletions are needed. All existing data is retained. Payware purchases are saved under `meta.payware` in the existing owner-only metadata document, included in JSON backup exports and protected by transactional stale-record checks. Adding, editing or deleting a purchase normally costs one document read and at most one write. Calculations use the complete locally loaded logbook; no separate costs are stored on flight records. No extra Firestore operations are needed for maps, filters, recalculations or toggling costs.
+
+## v1.27 — Track endpoint country inference and country details
+
+- Country visits are classified independently for each departure and actual arrival. For track-derived endpoints or airports missing a country, the app uses recorded endpoint latitude/longitude (falling back to route start/end or reference airport coordinates), finding the nearest country-tagged reference airport within 50 km. Near-border ambiguous results remain unknown (require a 10 km advantage over the nearest airport in another country, or a 1 km advantage for matches within 2 km). Known airport country metadata takes precedence for non-track endpoints and is a fallback for track endpoints. This is proximity-based inference, not exact national boundary containment. It requires no network geocoding and does not change stored flight/airport records.
+- Country and continent charts now include both endpoints of every flight, even when an airport ICAO is missing. Unresolved countries remain in an Unknown country slice, so totals reconcile to twice the flight count. Airport visit totals retain their existing named-airport convention.
+- Click an airport pie slice to open its existing detail view. Click a country pie slice or its Details button in the country table to see a static interactive route map, visits by aircraft type, family, individual aircraft and airline, visits by airport within the selected country, connecting flight counts by other country/territory (excluding domestic routes), and every relevant logbook entry. Domestic flights count twice in visit breakdowns but once in the flight list. Unknown endpoints are shown explicitly where applicable.
+- Regression tests cover location resolution, country click keys, domestic/international counts, same-airport visits, actual arrivals and all country detail totals. Live browser rendering has not been verified.
 
 ## v1.26 — Continent visits
 

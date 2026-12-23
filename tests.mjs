@@ -290,6 +290,11 @@ pieEl.listeners[0][1]({points:[{label:'B738'}]});assert.deepEqual(selected.at(-1
 pieEl.listeners[0][1]({points:[]});assert.equal(selected.length,2);
 for(const kind of ['family','airline']){await pie(kind+'Pie',pieMap,false,id=>selected.push([kind,id]));pieElements.get(kind+'Pie').listeners[0][1]({points:[{label:'B738'}]});assert.deepEqual(selected.at(-1),[kind,'B738']);}
 await pie('airportPie',new Map([['EGLL',3]]),true);assert.equal(pieElements.get('airportPie').listeners.length,0);assert.deepEqual(pieTrace.values,[3]);
+await pie('airportPie',new Map([['EGLL',3]]),true,id=>selected.push(['airport',id]));pieElements.get('airportPie').listeners[0][1]({points:[{label:'EGLL',pointNumber:0}]});assert.deepEqual(selected.at(-1),['airport','EGLL']);assert.match(pieTrace.hovertemplate,/Click for details/);
+await pie('countryPie',new Map([['GB',3],['US',5],['UNKNOWN',1]]),true,id=>selected.push(['country',id]),id=>({GB:'United Kingdom',US:'United States',UNKNOWN:'Unknown country'}[id]));
+assert.deepEqual(pieTrace.labels,['United States','United Kingdom','Unknown country']);pieElements.get('countryPie').listeners[0][1]({points:[{label:'United Kingdom',pointNumber:1}]});assert.deepEqual(selected.at(-1),['country','GB']);
+pieElements.get('countryPie').listeners[0][1]({points:[{label:'Unknown country'}]});assert.deepEqual(selected.at(-1),['country','UNKNOWN']);
+
 delete globalThis.Plotly;delete globalThis.document;
 console.log('PASS: classic route widths, route selection, five detail kinds, exact category counts and replay-safe pie selection.');
 // Pagination boundaries and sliding numbered windows.
@@ -327,4 +332,36 @@ console.log('PASS: continent grouping, full static airport country coverage, unk
 assert.equal(countryVisits(aggregate([diversion]).airport,lookup).get('US'),2);assert.equal(countryVisits(aggregate([route]).airport,lookup).get('GB'),2);assert.equal(airportLookup(staticDb,{EGLL:{country:'',lat:1,lon:2}}).EGLL.country,'GB');
 console.log(`PASS: 1,122 recorded rates, running averages (all 1,260 points), rate grouping by type/family, cumulative block-time reconciliation at six animation positions; ${countries.size-Number(countries.has('UNKNOWN'))} known country/territory codes; ${countries.get('UNKNOWN')||0} airport visits with unknown country; ${a.visits} visits reconciled.`);
 
+}
+
+// Geographic inference and country detail totals use the same endpoint resolution.
+{
+const {createCountryResolver,flightCountryVisits}=await import('./country-lookup.js');
+const resolver=createCountryResolver(lookup);
+assert.equal(resolver.byCoordinates(51.470748,-0.459909),'GB');
+assert.equal(resolver.byCoordinates(40.6413,-73.7781),'US');
+assert.equal(resolver.byCoordinates(0,0),'');
+assert.equal(resolver.byCoordinates(null,0),'');
+const border=createCountryResolver({A:{lat:0,lon:0,country:'GB'},B:{lat:0,lon:0.1,country:'FR'}});
+assert.equal(border.byCoordinates(0,.05),'');assert.equal(border.byCoordinates(0,0),'GB');
+const dateLine=createCountryResolver({A:{lat:0,lon:179.99,country:'FJ'}});assert.equal(dateLine.byCoordinates(0,-179.99),'FJ');
+const testRows=[
+ {id:'a',visit_departure_icao:'EGLL',visit_arrival_icao:'KJFK',aircraft_icao:'B744',aircraft_family:'747',aircraft_id:'p_a',airline:'BAW'},
+ {id:'b',visit_departure_icao:'KJFK',visit_arrival_icao:'',destination_lat:51.470748,destination_lon:-0.459909,aircraft_icao:'B744',aircraft_family:'747',aircraft_id:'p_a',airline:'BAW'},
+ {id:'c',visit_departure_icao:'EGLL',visit_arrival_icao:'EGLL',aircraft_icao:'B738',aircraft_family:'737',aircraft_id:'p_b',airline:'GA'},
+ {id:'d',visit_departure_icao:'EGLL',visit_arrival_icao:'',route_lats:[51.47,0],route_lons:[-.46,0],aircraft_icao:'B738',aircraft_family:'737',aircraft_id:'p_b',airline:'GA'},
+ {id:'e',visit_departure_icao:'',visit_arrival_icao:'',route_lats:[40.6413,51.470748],route_lons:[-73.7781,-.459909],airline:'GA'},
+ {id:'f',visit_departure_icao:'EGLL',origin_source:'track',origin_lat:40.6413,origin_lon:-73.7781,visit_arrival_icao:'KJFK'}
+];
+const result=flightCountryVisits(testRows,resolver);
+assert.deepEqual([...result.countries],[['GB',6],['US',5],['UNKNOWN',1]]);
+assert.equal(result.airportCountries.get('EGLL').get('US'),1);
+const gb=detailData(testRows,'country','GB',result.endpoints);
+assert.equal(gb.visits,6);assert.equal(gb.flights.length,5);assert.deepEqual([...gb.countries],[['US',3],['UNKNOWN',1]]);
+assert.equal(gb.airports.get('EGLL'),4);assert.equal(gb.airports.get('Unknown airport'),2);
+assert.equal(gb.airlines.get('BAW'),2);assert.equal(gb.airlines.get('GA'),4);
+for(const breakdown of [gb.types,gb.families,gb.aircraft,gb.airlines,gb.airports])assert.equal([...breakdown.values()].reduce((n,v)=>n+v,0),gb.visits);
+const full=flightCountryVisits(projected,resolver);assert.equal([...full.countries.values()].reduce((n,v)=>n+v,0),projected.length*2);
+for(const [code,n] of full.countries){const details=detailData(projected,'country',code,full.endpoints);assert.equal(details.visits,n);assert.equal(new Set(details.flights).size,details.flights.length);for(const group of [details.types,details.families,details.aircraft,details.airlines,details.airports])assert.equal([...group.values()].reduce((sum,count)=>sum+count,0),n);}
+console.log('PASS: country coordinate inference (including antimeridian, ambiguous and distant matches), country pie selection, all country drill-downs and '+projected.length*2+' endpoints reconciled; '+(full.countries.get('UNKNOWN')||0)+' unknown.');
 }
